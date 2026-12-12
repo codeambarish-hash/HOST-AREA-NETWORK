@@ -1,0 +1,711 @@
+package com.example
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.PinDrop
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SignalCellularAlt
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Troubleshoot
+import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material.icons.outlined.Dashboard
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.PinDrop
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Troubleshoot
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import com.example.data.local.CaptureMode
+import com.example.data.local.SignalPlace
+import com.example.data.local.ThemeMode
+import com.example.ui.components.PlaceDetailBottomSheet
+import com.example.ui.components.SaveCurrentMeasurementBottomSheet
+import com.example.ui.components.SaveOrEditPlaceBottomSheet
+import com.example.ui.screens.DiagnosticsScreen
+import com.example.ui.screens.MobileSignalScreen
+import com.example.ui.screens.OverviewScreen
+import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.SignalPlacesScreen
+import com.example.ui.screens.SpeedTestScreen
+import com.example.ui.screens.TestHistoryScreen
+import com.example.ui.screens.WifiAnalyzerScreen
+import com.example.ui.theme.HanTheme
+import com.example.ui.theme.HanThemeExtras
+import com.example.ui.viewmodel.HanViewModel
+
+object HanRoutes {
+    const val DASHBOARD = "dashboard"
+    const val PLACES = "places"
+    const val HISTORY = "history"
+    const val DIAGNOSTICS = "diagnostics"
+    const val SETTINGS = "settings"
+    const val WIFI = "wifi"
+    const val MOBILE = "mobile"
+    const val SPEED_TEST = "speed_test"
+}
+
+private data class NavTab(
+    val route: String,
+    val labelRes: Int,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector,
+    val testTag: String
+)
+
+// Spec Section 4: Primary bottom navigation bar tabs: Dashboard, Places, History, Diagnostics, Settings
+private val PRIMARY_TABS = listOf(
+    NavTab(HanRoutes.DASHBOARD, R.string.nav_overview, Icons.Filled.Dashboard, Icons.Outlined.Dashboard, "nav_dashboard"),
+    NavTab(HanRoutes.PLACES, R.string.nav_places, Icons.Filled.PinDrop, Icons.Outlined.PinDrop, "nav_places"),
+    NavTab(HanRoutes.HISTORY, R.string.nav_history, Icons.Filled.History, Icons.Outlined.History, "nav_history"),
+    NavTab(HanRoutes.DIAGNOSTICS, R.string.nav_diagnostics, Icons.Filled.Troubleshoot, Icons.Outlined.Troubleshoot, "nav_diagnostics"),
+    NavTab(HanRoutes.SETTINGS, R.string.nav_settings, Icons.Filled.Settings, Icons.Outlined.Settings, "nav_settings")
+)
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            val viewModel: HanViewModel = viewModel()
+            val settings by viewModel.settings.collectAsStateWithLifecycle()
+            val systemDark = isSystemInDarkTheme()
+            val isDark = when (settings.themeMode) {
+                ThemeMode.SYSTEM -> systemDark
+                ThemeMode.LIGHT -> false
+                ThemeMode.DARK -> true
+            }
+
+            LaunchedEffect(isDark) {
+                enableEdgeToEdge(
+                    statusBarStyle = if (isDark) {
+                        SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+                    },
+                    navigationBarStyle = if (isDark) {
+                        SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+                    }
+                )
+            }
+
+            HanTheme(darkTheme = isDark) {
+                HanAppShell(viewModel = viewModel, isDark = isDark)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HanAppShell(
+    viewModel: HanViewModel,
+    isDark: Boolean
+) {
+    val navController = rememberNavController()
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = backStackEntry?.destination?.route ?: HanRoutes.DASHBOARD
+
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val snapshot by viewModel.snapshot.collectAsStateWithLifecycle()
+    val monitoringState by viewModel.monitoringState.collectAsStateWithLifecycle()
+    val liveSnapshot by viewModel.liveSnapshot.collectAsStateWithLifecycle()
+    val recentLivePoints by viewModel.recentLivePoints.collectAsStateWithLifecycle()
+    val speedTestState by viewModel.speedTestState.collectAsStateWithLifecycle()
+    val throughputHistory by viewModel.throughputHistory.collectAsStateWithLifecycle()
+    val signalHistory by viewModel.signalHistoryDbm.collectAsStateWithLifecycle()
+    val allPlaces by viewModel.allPlaces.collectAsStateWithLifecycle()
+    val placeAggregates by viewModel.placeAggregates.collectAsStateWithLifecycle()
+    val filteredPlaceAggregates by viewModel.filteredPlaceAggregates.collectAsStateWithLifecycle()
+    val comparisonReport by viewModel.comparisonReport.collectAsStateWithLifecycle()
+    val placeSearchQuery by viewModel.placeSearchQuery.collectAsStateWithLifecycle()
+    val selectedCategory by viewModel.selectedCategory.collectAsStateWithLifecycle()
+    val selectedCompareIds by viewModel.selectedCompareIds.collectAsStateWithLifecycle()
+    val compareTransportFilter by viewModel.compareTransportFilter.collectAsStateWithLifecycle()
+    val compareDateRange by viewModel.compareDateRange.collectAsStateWithLifecycle()
+    val allMeasurements by viewModel.allMeasurements.collectAsStateWithLifecycle()
+    val filteredMeasurements by viewModel.filteredMeasurements.collectAsStateWithLifecycle()
+    val historySearchQuery by viewModel.historySearchQuery.collectAsStateWithLifecycle()
+    val historyTransportFilter by viewModel.historyTransportFilter.collectAsStateWithLifecycle()
+    val historyDateRange by viewModel.historyDateRange.collectAsStateWithLifecycle()
+    val historyCaptureModeFilter by viewModel.historyCaptureModeFilter.collectAsStateWithLifecycle()
+    val historyPlaceFilter by viewModel.historyPlaceFilter.collectAsStateWithLifecycle()
+    val historySortOption by viewModel.historySortOption.collectAsStateWithLifecycle()
+    val diagnosticsSuite by viewModel.diagnosticsSuite.collectAsStateWithLifecycle()
+    val pingState by viewModel.pingState.collectAsStateWithLifecycle()
+    val dnsState by viewModel.dnsState.collectAsStateWithLifecycle()
+    val recoveryWarning by viewModel.recoveryWarning.collectAsStateWithLifecycle()
+    val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
+
+    var showSaveSheet by remember { mutableStateOf(false) }
+    var showSaveCurrentMeasurementSheet by remember { mutableStateOf(false) }
+    var editingPlace by remember { mutableStateOf<SignalPlace?>(null) }
+    var inspectedPlaceId by remember { mutableStateOf<String?>(null) }
+
+    val inspectedAggregates = remember(inspectedPlaceId, placeAggregates) {
+        inspectedPlaceId?.let { id -> placeAggregates.firstOrNull { it.place.id == id } }
+    }
+
+    val snackbarHostState = remember { SnackbarHostState() }
+    LaunchedEffect(snackbarMessage) {
+        snackbarMessage?.let { msg ->
+            snackbarHostState.showSnackbar(msg)
+            viewModel.consumeSnackbar()
+        }
+    }
+
+    val isSecondaryRoute = currentRoute in setOf(
+        HanRoutes.WIFI,
+        HanRoutes.MOBILE,
+        HanRoutes.SPEED_TEST
+    )
+
+    fun navigateTopLevel(route: String) {
+        navController.navigate(route) {
+            popUpTo(navController.graph.findStartDestination().id) {
+                saveState = true
+            }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
+    fun navigateSecondary(route: String) {
+        navController.navigate(route) {
+            launchSingleTop = true
+        }
+    }
+
+    val topBarTitle = when (currentRoute) {
+        HanRoutes.DASHBOARD -> stringResource(R.string.app_name)
+        HanRoutes.PLACES -> "My Signal Places"
+        HanRoutes.HISTORY -> stringResource(R.string.nav_history)
+        HanRoutes.DIAGNOSTICS -> stringResource(R.string.nav_diagnostics)
+        HanRoutes.SETTINGS -> stringResource(R.string.nav_settings)
+        HanRoutes.WIFI -> "Wi-Fi Analyzer"
+        HanRoutes.MOBILE -> "Mobile Signal"
+        HanRoutes.SPEED_TEST -> stringResource(R.string.nav_speed_test)
+        else -> stringResource(R.string.app_name)
+    }
+
+    val topBarSubtitle = when (currentRoute) {
+        HanRoutes.DASHBOARD -> "${snapshot.activeTransport} • ${monitoringState.label}"
+        HanRoutes.PLACES -> "${allPlaces.size} saved locally"
+        HanRoutes.HISTORY -> "${allMeasurements.size} local measurement(s)"
+        else -> snapshot.primaryNetworkName
+    }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val useRail = maxWidth >= 600.dp
+
+        Row(modifier = Modifier.fillMaxSize()) {
+            if (useRail) {
+                NavigationRail(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    modifier = Modifier.fillMaxHeight()
+                ) {
+                    Spacer(modifier = Modifier.size(12.dp))
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Filled.Hub,
+                                contentDescription = stringResource(R.string.cd_han_logo),
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.size(14.dp))
+                    PRIMARY_TABS.forEach { tab ->
+                        val selected = currentRoute == tab.route
+                        NavigationRailItem(
+                            selected = selected,
+                            onClick = { navigateTopLevel(tab.route) },
+                            icon = {
+                                Icon(
+                                    imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                    contentDescription = stringResource(tab.labelRes)
+                                )
+                            },
+                            label = { Text(stringResource(tab.labelRes)) },
+                            modifier = Modifier.testTag(tab.testTag)
+                        )
+                    }
+                    NavigationRailItem(
+                        selected = currentRoute == HanRoutes.WIFI,
+                        onClick = { navigateSecondary(HanRoutes.WIFI) },
+                        icon = { Icon(Icons.Filled.Wifi, contentDescription = "Wi-Fi") },
+                        label = { Text("Wi-Fi") }
+                    )
+                    NavigationRailItem(
+                        selected = currentRoute == HanRoutes.MOBILE,
+                        onClick = { navigateSecondary(HanRoutes.MOBILE) },
+                        icon = { Icon(Icons.Filled.SignalCellularAlt, contentDescription = "Mobile") },
+                        label = { Text("Mobile") }
+                    )
+                    NavigationRailItem(
+                        selected = currentRoute == HanRoutes.SPEED_TEST,
+                        onClick = { navigateSecondary(HanRoutes.SPEED_TEST) },
+                        icon = { Icon(Icons.Filled.Speed, contentDescription = "Speed Test") },
+                        label = { Text("Speed") }
+                    )
+                }
+                VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            }
+
+            Scaffold(
+                modifier = Modifier.weight(1f),
+                containerColor = MaterialTheme.colorScheme.surface,
+                contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+                topBar = {
+                    Column {
+                        TopAppBar(
+                            colors = TopAppBarDefaults.topAppBarColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                titleContentColor = MaterialTheme.colorScheme.onSurface
+                            ),
+                            navigationIcon = {
+                                if (isSecondaryRoute) {
+                                    IconButton(
+                                        onClick = { navController.popBackStack() },
+                                        modifier = Modifier.testTag("top_bar_back_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                            contentDescription = stringResource(R.string.cd_navigate_back)
+                                        )
+                                    }
+                                } else {
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = if (isDark) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier
+                                            .padding(start = 12.dp, end = 4.dp)
+                                            .size(36.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Hub,
+                                                contentDescription = stringResource(R.string.cd_han_logo),
+                                                tint = if (isDark) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onPrimary,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            },
+                            title = {
+                                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                    Text(
+                                        text = topBarTitle,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = topBarSubtitle,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (currentRoute == HanRoutes.DASHBOARD && snapshot.isValidated) {
+                                            HanThemeExtras.semanticColors.success
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
+                                    )
+                                }
+                            },
+                            actions = {
+                                if (currentRoute == HanRoutes.PLACES) {
+                                    Button(
+                                        onClick = {
+                                            editingPlace = null
+                                            showSaveSheet = true
+                                        },
+                                        shape = CircleShape,
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = MaterialTheme.colorScheme.secondary,
+                                            contentColor = MaterialTheme.colorScheme.onSecondary
+                                        ),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                        modifier = Modifier
+                                            .padding(end = 4.dp)
+                                            .testTag("places_top_save_button")
+                                    ) {
+                                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Save", style = MaterialTheme.typography.labelMedium)
+                                    }
+                                } else {
+                                    IconButton(
+                                        onClick = { viewModel.refreshTelemetryNow(force = true) },
+                                        modifier = Modifier.testTag("top_bar_refresh_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Refresh,
+                                            contentDescription = stringResource(R.string.cd_refresh_telemetry),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                IconButton(
+                                    onClick = { viewModel.toggleQuickTheme(isDark) },
+                                    modifier = Modifier.testTag("top_bar_theme_toggle")
+                                ) {
+                                    Icon(
+                                        imageVector = if (isDark) Icons.Filled.LightMode else Icons.Filled.DarkMode,
+                                        contentDescription = stringResource(R.string.cd_toggle_theme),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    }
+                },
+                bottomBar = {
+                    if (!useRail) {
+                        Column {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            NavigationBar(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                tonalElevation = 0.dp
+                            ) {
+                                PRIMARY_TABS.forEach { tab ->
+                                    val selected = currentRoute == tab.route
+                                    NavigationBarItem(
+                                        selected = selected,
+                                        onClick = { navigateTopLevel(tab.route) },
+                                        icon = {
+                                            Icon(
+                                                imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                                contentDescription = stringResource(tab.labelRes)
+                                            )
+                                        },
+                                        label = {
+                                            Text(
+                                                text = stringResource(tab.labelRes),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                maxLines = 1
+                                            )
+                                        },
+                                        colors = NavigationBarItemDefaults.colors(
+                                            selectedIconColor = MaterialTheme.colorScheme.secondary,
+                                            selectedTextColor = MaterialTheme.colorScheme.secondary,
+                                            indicatorColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
+                                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                        ),
+                                        modifier = Modifier.testTag(tab.testTag)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            ) { innerPadding ->
+                NavHost(
+                    navController = navController,
+                    startDestination = HanRoutes.DASHBOARD,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                ) {
+                    composable(HanRoutes.DASHBOARD) {
+                        val topPlace = placeAggregates.maxByOrNull { it.bestDownloadMbps ?: Double.NEGATIVE_INFINITY }
+                            ?.takeIf { it.bestDownloadMbps != null }
+                            ?: placeAggregates.maxByOrNull { it.bestWifiRssiDbm ?: Int.MIN_VALUE }
+                                ?.takeIf { it.bestWifiRssiDbm != null }
+
+                        OverviewScreen(
+                            snapshot = snapshot,
+                            liveSnapshot = liveSnapshot,
+                            monitoringState = monitoringState,
+                            monitoringConfig = settings.monitoringConfig,
+                            recentLivePoints = recentLivePoints,
+                            speedTestState = speedTestState,
+                            throughputHistory = throughputHistory,
+                            recentHistory = allMeasurements,
+                            bestPlace = topPlace,
+                            speedUnit = settings.speedUnit,
+                            showOnboarding = !settings.onboardingDismissed,
+                            recoveryWarning = recoveryWarning,
+                            onDismissOnboarding = { viewModel.dismissOnboarding() },
+                            onDismissRecoveryWarning = { viewModel.dismissRecoveryWarning() },
+                            onStartSpeedTest = { viewModel.startSpeedTest() },
+                            onCancelSpeedTest = { viewModel.cancelSpeedTest() },
+                            onStartMonitoring = { viewModel.startLiveMonitoring() },
+                            onPauseMonitoring = { viewModel.pauseLiveMonitoring() },
+                            onResumeMonitoring = { viewModel.resumeLiveMonitoring() },
+                            onStopMonitoring = { viewModel.stopLiveMonitoring() },
+                            onRefreshPassiveNow = { viewModel.refreshTelemetryNow(force = true) },
+                            onOpenSaveCurrentMeasurement = { showSaveCurrentMeasurementSheet = true },
+                            onOpenSaveSheet = {
+                                editingPlace = null
+                                showSaveSheet = true
+                            },
+                            onOpenMonitoringSettings = { navigateTopLevel(HanRoutes.SETTINGS) },
+                            onOpenSpeedTestScreen = { navigateSecondary(HanRoutes.SPEED_TEST) },
+                            onOpenDiagnostics = { navigateTopLevel(HanRoutes.DIAGNOSTICS) },
+                            onOpenPlaces = { navigateTopLevel(HanRoutes.PLACES) },
+                            onOpenHistory = { navigateTopLevel(HanRoutes.HISTORY) },
+                            onOpenWifi = { navigateSecondary(HanRoutes.WIFI) },
+                            onOpenMobile = { navigateSecondary(HanRoutes.MOBILE) }
+                        )
+                    }
+                    composable(HanRoutes.PLACES) {
+                        SignalPlacesScreen(
+                            places = filteredPlaceAggregates,
+                            allPlaces = placeAggregates,
+                            comparisonReport = comparisonReport,
+                            searchQuery = placeSearchQuery,
+                            selectedCategory = selectedCategory,
+                            selectedCompareIds = selectedCompareIds,
+                            compareTransportFilter = compareTransportFilter,
+                            compareDateRange = compareDateRange,
+                            speedUnit = settings.speedUnit,
+                            onSearchChange = { viewModel.updatePlaceSearch(it) },
+                            onSelectCategory = { viewModel.selectCategory(it) },
+                            onToggleCompareId = { viewModel.toggleCompareSelection(it) },
+                            onSelectCompareTransport = { viewModel.selectCompareTransport(it) },
+                            onSelectCompareDateRange = { viewModel.selectCompareDateRange(it) },
+                            onOpenSaveSheet = {
+                                editingPlace = null
+                                showSaveSheet = true
+                            },
+                            onInspectPlace = { inspectedPlaceId = it.place.id },
+                            onEditPlace = { place ->
+                                editingPlace = place
+                                showSaveSheet = true
+                            },
+                            onDeletePlace = { place, deleteMeas -> viewModel.deletePlace(place, deleteMeas) },
+                            onRetestPlace = { place, mode -> viewModel.retestPlace(place, mode) }
+                        )
+                    }
+                    composable(HanRoutes.HISTORY) {
+                        TestHistoryScreen(
+                            history = filteredMeasurements,
+                            totalCount = allMeasurements.size,
+                            places = allPlaces,
+                            searchQuery = historySearchQuery,
+                            transportFilter = historyTransportFilter,
+                            dateRange = historyDateRange,
+                            captureModeFilter = historyCaptureModeFilter,
+                            placeFilter = historyPlaceFilter,
+                            sortOption = historySortOption,
+                            speedUnit = settings.speedUnit,
+                            confirmBeforeDelete = settings.confirmBeforeDelete,
+                            onSearchChange = { viewModel.updateHistorySearch(it) },
+                            onSelectTransport = { viewModel.selectHistoryTransport(it) },
+                            onSelectDateRange = { viewModel.selectHistoryDateRange(it) },
+                            onSelectCaptureMode = { viewModel.selectHistoryCaptureMode(it) },
+                            onSelectPlace = { viewModel.selectHistoryPlace(it) },
+                            onSelectSort = { viewModel.selectHistorySort(it) },
+                            onDeleteItem = { viewModel.deleteMeasurement(it) },
+                            onClearAll = { viewModel.deleteAllMeasurements() },
+                            onBuildJsonExport = { viewModel.buildJsonExport() },
+                            onBuildCsvExport = { viewModel.buildCsvExport() },
+                            onShowMessage = { viewModel.postUserMessage(it) }
+                        )
+                    }
+                    composable(HanRoutes.DIAGNOSTICS) {
+                        DiagnosticsScreen(
+                            snapshot = snapshot,
+                            suiteState = diagnosticsSuite,
+                            pingState = pingState,
+                            dnsState = dnsState,
+                            defaultPingHost = settings.defaultPingHost,
+                            onRunDiagnosticsSuite = { viewModel.runDiagnosticsSuite() },
+                            onSaveDiagnosticsResult = { viewModel.saveUnassignedSnapshot(CaptureMode.LIVE_SNAPSHOT) },
+                            onRunPing = { viewModel.runPingDiagnostics(it) },
+                            onRunDnsLookup = { viewModel.runDnsDiagnostics(it) }
+                        )
+                    }
+                    composable(HanRoutes.SETTINGS) {
+                        SettingsScreen(
+                            settings = settings,
+                            placesCount = allPlaces.size,
+                            measurementsCount = allMeasurements.size,
+                            onThemeModeChange = { viewModel.setThemeMode(it) },
+                            onUpdateMonitoringConfig = { viewModel.updateMonitoringConfig(it) },
+                            onAcceptDataUseAndEnableActive = { viewModel.acceptDataUseNoticeAndEnableActiveMonitoring() },
+                            onSpeedUnitChange = { viewModel.setSpeedUnit(it) },
+                            onShowUnavailableChange = { viewModel.setShowUnavailableMetrics(it) },
+                            onConfirmBeforeDeleteChange = { viewModel.setConfirmBeforeDelete(it) },
+                            onAllowOptionalGpsChange = { viewModel.setAllowOptionalGpsCapture(it) },
+                            onDefaultPingHostSave = { viewModel.setDefaultPingHost(it) },
+                            onBuildJsonExport = { viewModel.buildJsonExport() },
+                            onBuildCsvExport = { viewModel.buildCsvExport() },
+                            onImportJson = { raw, replace -> viewModel.importJsonString(raw, replace) },
+                            onDeleteAllPlaces = { viewModel.deleteAllPlaces(it) },
+                            onDeleteAllMeasurements = { viewModel.deleteAllMeasurements() },
+                            onDeleteAllLocalData = { viewModel.deleteAllLocalData() },
+                            onResetSettings = { viewModel.resetSettings() },
+                            onShowMessage = { viewModel.postUserMessage(it) }
+                        )
+                    }
+                    composable(HanRoutes.WIFI) {
+                        WifiAnalyzerScreen(
+                            snapshot = snapshot,
+                            signalHistoryDbm = signalHistory,
+                            showUnavailableMetrics = settings.showUnavailableMetrics,
+                            onRefresh = { viewModel.refreshTelemetryNow(force = true) },
+                            onSaveSnapshot = { viewModel.saveUnassignedSnapshot(CaptureMode.WIFI_ONLY) },
+                            onRunCompleteTest = {
+                                viewModel.startSpeedTest(captureMode = CaptureMode.COMPLETE_TEST)
+                                navigateSecondary(HanRoutes.SPEED_TEST)
+                            }
+                        )
+                    }
+                    composable(HanRoutes.MOBILE) {
+                        MobileSignalScreen(
+                            snapshot = snapshot,
+                            showUnavailableMetrics = settings.showUnavailableMetrics,
+                            onRefresh = { viewModel.refreshTelemetryNow(force = true) },
+                            onSaveSnapshot = { viewModel.saveUnassignedSnapshot(CaptureMode.CELLULAR_ONLY) }
+                        )
+                    }
+                    composable(HanRoutes.SPEED_TEST) {
+                        SpeedTestScreen(
+                            snapshot = snapshot,
+                            speedTestState = speedTestState,
+                            throughputHistory = throughputHistory,
+                            speedUnit = settings.speedUnit,
+                            onStartTest = { viewModel.startSpeedTest() },
+                            onCancelTest = { viewModel.cancelSpeedTest() },
+                            onSavePlace = {
+                                editingPlace = null
+                                showSaveSheet = true
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showSaveSheet) {
+        SaveOrEditPlaceBottomSheet(
+            snapshot = snapshot,
+            editingPlace = editingPlace,
+            onDismiss = {
+                showSaveSheet = false
+                editingPlace = null
+            },
+            onCreatePlace = { name, building, floor, category, notes, captureMode ->
+                viewModel.createPlaceAndCapture(name, building, floor, category, notes, captureMode)
+            },
+            onEditPlace = { existing, name, building, floor, category, notes ->
+                viewModel.editPlace(existing, name, building, floor, category, notes)
+            }
+        )
+    }
+
+    if (showSaveCurrentMeasurementSheet) {
+        SaveCurrentMeasurementBottomSheet(
+            liveSnapshot = liveSnapshot,
+            existingPlaces = allPlaces,
+            speedUnit = settings.speedUnit,
+            onDismiss = { showSaveCurrentMeasurementSheet = false },
+            onSaveToExistingPlace = { place ->
+                viewModel.saveCurrentLiveMeasurement(existingPlace = place)
+            },
+            onSaveToNewPlace = { name, building, floor, category, notes ->
+                viewModel.saveCurrentLiveMeasurement(
+                    newPlaceName = name,
+                    building = building,
+                    floor = floor,
+                    category = category,
+                    notes = notes
+                )
+            }
+        )
+    }
+
+    inspectedAggregates?.let { agg ->
+        PlaceDetailBottomSheet(
+            aggregates = agg,
+            speedUnit = settings.speedUnit,
+            onDismiss = { inspectedPlaceId = null },
+            onRetest = { place, mode -> viewModel.retestPlace(place, mode) },
+            onEdit = { place ->
+                inspectedPlaceId = null
+                editingPlace = place
+                showSaveSheet = true
+            },
+            onDelete = { place, deleteMeasurements ->
+                viewModel.deletePlace(place, deleteMeasurements)
+            },
+            onBuildPlaceJsonExport = { placeId -> viewModel.buildPlaceJsonExport(placeId) },
+            onShowMessage = { viewModel.postUserMessage(it) }
+        )
+    }
+}

@@ -1,0 +1,558 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>HAN — Overview Dashboard</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'light-primary': '#001D3F',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#13325B',
+        'light-on-primary-container': '#D6E3FF',
+        'light-secondary': '#0051D5',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#DBE1FF',
+        'light-on-secondary-container': '#00174B',
+        'light-tertiary': '#301600',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#FFDCC2',
+        'light-on-tertiary-container': '#4C2700',
+        'light-success': '#047857',
+        'light-on-success': '#FFFFFF',
+        'light-success-container': '#ECFDF5',
+        'light-on-success-container': '#065F46',
+        'light-warning': '#B45309',
+        'light-on-warning': '#FFFFFF',
+        'light-warning-container': '#FFFBEB',
+        'light-on-warning-container': '#92400E',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#F8F9FF',
+        'light-on-background': '#0B1C30',
+        'light-surface': '#F8F9FF',
+        'light-surface-dim': '#CBDBF5',
+        'light-surface-bright': '#FFFFFF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#EFF4FF',
+        'light-surface-container': '#E5EEFF',
+        'light-surface-container-high': '#DCE9FF',
+        'light-surface-container-highest': '#D3E4FE',
+        'light-on-surface': '#0B1C30',
+        'light-surface-variant': '#E0E2EC',
+        'light-on-surface-variant': '#43474E',
+        'light-outline': '#74777F',
+        'light-outline-variant': '#C4C6D0',
+        'light-inverse-surface': '#213145',
+        'light-inverse-on-surface': '#EAF1FF',
+        'light-inverse-primary': '#ACC7F9',
+        'dark-primary': '#ACC7F9',
+        'dark-on-primary': '#113059',
+        'dark-primary-container': '#13325B',
+        'dark-on-primary-container': '#D6E3FF',
+        'dark-secondary': '#B4C5FF',
+        'dark-on-secondary': '#002A78',
+        'dark-secondary-container': '#003EA8',
+        'dark-on-secondary-container': '#DBE1FF',
+        'dark-tertiary': '#F9BA84',
+        'dark-on-tertiary': '#4C2700',
+        'dark-tertiary-container': '#4E2800',
+        'dark-on-tertiary-container': '#FFDCC2',
+        'dark-success': '#6EE7B7',
+        'dark-on-success': '#022C22',
+        'dark-success-container': '#064E3B',
+        'dark-on-success-container': '#D1FAE5',
+        'dark-warning': '#FCD34D',
+        'dark-on-warning': '#451A03',
+        'dark-warning-container': '#78350F',
+        'dark-on-warning-container': '#FEF3C7',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#031427',
+        'dark-on-background': '#D3E4FE',
+        'dark-surface': '#031427',
+        'dark-surface-dim': '#000F21',
+        'dark-surface-bright': '#2A3A4F',
+        'dark-surface-container-lowest': '#000F21',
+        'dark-surface-container-low': '#0B1C30',
+        'dark-surface-container': '#102034',
+        'dark-surface-container-high': '#1B2B3F',
+        'dark-surface-container-highest': '#26364A',
+        'dark-on-surface': '#D3E4FE',
+        'dark-surface-variant': '#43474E',
+        'dark-on-surface-variant': '#C4C6D0',
+        'dark-outline': '#8E9099',
+        'dark-outline-variant': '#43474E',
+        'dark-inverse-surface': '#D3E4FE',
+        'dark-inverse-on-surface': '#213145',
+        'dark-inverse-primary': '#445F8B',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Red Hat Text"', 'sans-serif'],
+        'headline': ['"Red Hat Text"', 'sans-serif'],
+        'title': ['"Red Hat Text"', 'sans-serif'],
+        'body': ['"Radio Canada Big"', 'sans-serif'],
+        'label': ['"Radio Canada Big"', 'sans-serif'],
+        'mono': ['"Red Hat Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['44px', { lineHeight: '52px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['32px', { lineHeight: '38px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.3px', fontWeight: '600' }],
+        'mono-lg': ['24px', { lineHeight: '30px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '220ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Red+Hat+Text:wght@500;600;700&amp;family=Radio+Canada+Big:wght@400;500;600&amp;family=Red+Hat+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-light-surface dark:bg-dark-surface text-light-on-surface dark:text-dark-on-surface font-body antialiased">
+  <div class="min-h-[1024px] flex" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <!-- Persistent Desktop Sidebar -->
+    <aside class="w-64 shrink-0 min-h-[1024px] bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest border-r border-light-outline-variant dark:border-dark-outline-variant flex flex-col justify-between p-gutter-lg" data-stitch-vh="min-h-[1024px]===min-h-screen">
+      <div class="flex flex-col gap-gutter-xl">
+        <!-- Brand -->
+        <div class="flex items-center gap-gutter-md px-gutter-sm pt-gutter-xs">
+          <div class="w-10 h-10 rounded-md bg-light-primary dark:bg-dark-primary-container text-light-on-primary dark:text-dark-on-primary-container flex items-center justify-center shrink-0">
+            <span class="material-symbols-outlined text-title-lg" aria-hidden="true">hub</span>
+          </div>
+          <div class="min-w-0">
+            <span data-design-text-token="title-lg" class="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface block leading-tight">HAN</span>
+            <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant block">Host Area Network</span>
+          </div>
+        </div>
+
+        <!-- 8 Main Navigation Items -->
+        <nav aria-label="Main navigation" class="flex flex-col gap-gutter-xs">
+          <a href="DesktopOverview.html" aria-current="page" class="flex items-center gap-gutter-md px-gutter-md py-gutter-sm rounded-md bg-light-secondary-container/60 dark:bg-dark-secondary-container text-light-on-secondary-container dark:text-dark-on-secondary-container font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-title-lg" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">dashboard</span>
+            <span data-design-text-token="label-lg">Overview</span>
+          </a>
+          <a href="#wifi-analyzer" class="flex items-center gap-gutter-md px-gutter-md py-gutter-sm rounded-md text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-low hover:text-light-on-surface dark:hover:text-dark-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-title-lg" aria-hidden="true">wifi</span>
+            <span data-design-text-token="label-lg">Wi-Fi Analyzer</span>
+          </a>
+          <a href="#mobile-signal" class="flex items-center gap-gutter-md px-gutter-md py-gutter-sm rounded-md text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-low hover:text-light-on-surface dark:hover:text-dark-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-title-lg" aria-hidden="true">signal_cellular_alt</span>
+            <span data-design-text-token="label-lg">Mobile Signal</span>
+          </a>
+          <a href="#speed-test" class="flex items-center gap-gutter-md px-gutter-md py-gutter-sm rounded-md text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-low hover:text-light-on-surface dark:hover:text-dark-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-title-lg" aria-hidden="true">speed</span>
+            <span data-design-text-token="label-lg">Speed Test</span>
+          </a>
+          <a href="../desktop-signal-places/DesktopSignalPlaces.html" class="flex items-center justify-between gap-gutter-sm px-gutter-md py-gutter-sm rounded-md text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-low hover:text-light-on-surface dark:hover:text-dark-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="flex items-center gap-gutter-md">
+              <span class="material-symbols-outlined text-title-lg" aria-hidden="true">pin_drop</span>
+              <span data-design-text-token="label-lg">My Signal Places</span>
+            </span>
+            <span data-component-id="badge-numeric" data-component-type="badge" data-component-variant="numeric" class="inline-flex items-center justify-center min-w-6 h-6 px-gutter-xs rounded-full bg-light-secondary dark:bg-dark-secondary text-light-on-secondary dark:text-dark-on-secondary font-label text-label-sm tabular-nums" data-design-text-token="label-sm">6</span>
+          </a>
+          <a href="#network-diagnostics" class="flex items-center gap-gutter-md px-gutter-md py-gutter-sm rounded-md text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-low hover:text-light-on-surface dark:hover:text-dark-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-title-lg" aria-hidden="true">troubleshoot</span>
+            <span data-design-text-token="label-lg">Network Diagnostics</span>
+          </a>
+          <a href="#test-history" class="flex items-center gap-gutter-md px-gutter-md py-gutter-sm rounded-md text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-low hover:text-light-on-surface dark:hover:text-dark-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-title-lg" aria-hidden="true">history</span>
+            <span data-design-text-token="label-lg">Test History</span>
+          </a>
+          <a href="#settings" class="flex items-center gap-gutter-md px-gutter-md py-gutter-sm rounded-md text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-low hover:text-light-on-surface dark:hover:text-dark-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-title-lg" aria-hidden="true">settings</span>
+            <span data-design-text-token="label-lg">Settings</span>
+          </a>
+        </nav>
+      </div>
+
+      <!-- Local-only privacy footer -->
+      <div class="p-gutter-md rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-xs">
+        <div class="flex items-center gap-gutter-sm text-light-on-surface dark:text-dark-on-surface">
+          <span class="material-symbols-outlined text-body-lg text-light-success dark:text-dark-success" aria-hidden="true">verified_user</span>
+          <span data-design-text-token="label-md" class="font-label text-label-md">Local-Only Storage</span>
+        </div>
+        <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+          No account or cloud sync. Sample Demo Data active.
+        </p>
+      </div>
+    </aside>
+
+    <!-- Main Content Column -->
+    <div class="flex-1 min-w-0 flex flex-col">
+      <!-- Top Header -->
+      <header class="sticky top-0 z-20 bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest border-b border-light-outline-variant dark:border-dark-outline-variant px-gutter-xl py-gutter-md flex items-center justify-between gap-gutter-lg">
+        <div class="flex items-center gap-gutter-md">
+          <h1 data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface">Overview</h1>
+          <span data-component-id="badge-success" data-component-type="badge" data-component-variant="success" role="status" class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-light-success-container dark:bg-dark-success-container text-light-on-success-container dark:text-dark-on-success-container">
+            <span class="w-2 h-2 rounded-full bg-light-success dark:bg-dark-success"></span>
+            <span data-design-text-token="label-md" class="font-label text-label-md">Connected • Wi-Fi 6 (5 GHz)</span>
+          </span>
+          <span class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-low text-light-on-surface-variant dark:text-dark-on-surface-variant border border-light-outline-variant dark:border-dark-outline-variant">
+            <span class="material-symbols-outlined text-body-md" aria-hidden="true">signal_cellular_alt</span>
+            <span data-design-text-token="label-md" class="font-label text-label-md">5G Standby</span>
+          </span>
+        </div>
+
+        <div class="flex items-center gap-gutter-sm">
+          <span data-design-text-token="label-sm" class="font-label text-label-sm px-gutter-sm py-gutter-xs rounded-DEFAULT bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant">Sample Demo Data</span>
+          <button id="notif-btn" type="button" aria-label="Notifications" class="relative inline-flex items-center justify-center w-10 h-10 rounded-DEFAULT bg-light-surface-container-lowest dark:bg-dark-surface-container-low text-light-on-surface-variant dark:text-dark-on-surface-variant border border-light-outline-variant dark:border-dark-outline-variant hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-title-lg" aria-hidden="true">notifications</span>
+            <span class="absolute top-2 right-2 w-2 h-2 rounded-full bg-light-secondary dark:bg-dark-secondary"></span>
+          </button>
+          <button id="theme-toggle" data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Toggle light and dark theme" class="inline-flex items-center justify-center w-10 h-10 rounded-DEFAULT bg-light-surface-container-lowest dark:bg-dark-surface-container-low text-light-on-surface-variant dark:text-dark-on-surface-variant border border-light-outline-variant dark:border-dark-outline-variant hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container transition-colors duration-state-change">
+            <span id="theme-icon" class="material-symbols-outlined text-title-lg" aria-hidden="true">dark_mode</span>
+          </button>
+          <a href="#settings" aria-label="Open settings" class="inline-flex items-center justify-center w-10 h-10 rounded-DEFAULT bg-light-surface-container-lowest dark:bg-dark-surface-container-low text-light-on-surface-variant dark:text-dark-on-surface-variant border border-light-outline-variant dark:border-dark-outline-variant hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-title-lg" aria-hidden="true">settings</span>
+          </a>
+        </div>
+      </header>
+
+      <!-- Dashboard Workspace -->
+      <main class="p-page-margin max-w-7xl w-full mx-auto flex flex-col gap-section">
+        <!-- Main Network Status Hero Card -->
+        <section aria-labelledby="status-heading" class="rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest border border-light-outline-variant dark:border-dark-outline-variant p-gutter-xl shadow-sm">
+          <div class="flex flex-wrap items-center justify-between gap-gutter-lg">
+            <div class="flex flex-col gap-gutter-sm">
+              <div class="flex items-center gap-gutter-sm">
+                <span class="material-symbols-outlined text-light-success dark:text-dark-success text-headline-md" aria-hidden="true">wifi</span>
+                <h2 id="status-heading" data-design-text-token="headline-lg" class="font-headline text-headline-lg text-light-on-surface dark:text-dark-on-surface">Campus_Research_5G</h2>
+                <span data-component-id="badge-success" data-component-type="badge" data-component-variant="success" class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-light-success-container dark:bg-dark-success-container text-light-on-success-container dark:text-dark-on-success-container">
+                  <span class="material-symbols-outlined text-body-md" aria-hidden="true">check_circle</span>
+                  <span data-design-text-token="label-md" class="font-label text-label-md">Excellent Quality</span>
+                </span>
+              </div>
+              <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                Internet reachable • Live monitoring active (5s interval) • Know Your Network. Wherever You Are.
+              </p>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-gutter-md">
+              <button id="open-save-modal" data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" type="button" class="inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-gutter-md rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low text-light-primary dark:text-dark-on-surface border border-light-outline-variant dark:border-dark-outline-variant hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container transition-colors duration-state-change">
+                <span class="material-symbols-outlined text-title-lg" aria-hidden="true">add_location_alt</span>
+                <span data-design-text-token="label-lg" class="font-label text-label-lg">Save This Location</span>
+              </button>
+              <button id="start-speed-test" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="inline-flex items-center justify-center gap-gutter-sm px-gutter-xl py-gutter-md rounded-md bg-light-secondary dark:bg-dark-secondary text-light-on-secondary dark:text-dark-on-secondary hover:bg-light-primary dark:hover:bg-dark-primary transition-colors duration-state-change">
+                <span class="material-symbols-outlined text-title-lg" aria-hidden="true">play_arrow</span>
+                <span id="speed-test-label" data-design-text-token="label-lg" class="font-label text-label-lg">Start Speed Test</span>
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Speed & Signal Statistics Grid -->
+        <section aria-label="Speed and signal statistics" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-gutter-lg items-stretch">
+          <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="h-full p-gutter-xl rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest border border-light-outline-variant dark:border-dark-outline-variant flex flex-col justify-between gap-gutter-md">
+            <header class="flex items-center justify-between">
+              <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">Download Speed</span>
+              <span class="material-symbols-outlined text-light-secondary dark:text-dark-secondary" aria-hidden="true">download</span>
+            </header>
+            <div class="flex items-baseline gap-gutter-xs">
+              <span id="metric-download" data-design-text-token="display-lg" class="font-mono text-mono-lg text-light-on-surface dark:text-dark-on-surface tabular-nums">142.8</span>
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Mbps</span>
+            </div>
+            <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-success dark:text-dark-success">Suitable for 4K streaming &amp; video calls</span>
+          </article>
+
+          <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="h-full p-gutter-xl rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest border border-light-outline-variant dark:border-dark-outline-variant flex flex-col justify-between gap-gutter-md">
+            <header class="flex items-center justify-between">
+              <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">Upload Speed</span>
+              <span class="material-symbols-outlined text-light-secondary dark:text-dark-secondary" aria-hidden="true">upload</span>
+            </header>
+            <div class="flex items-baseline gap-gutter-xs">
+              <span id="metric-upload" data-design-text-token="mono-lg" class="font-mono text-mono-lg text-light-on-surface dark:text-dark-on-surface tabular-nums">48.6</span>
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Mbps</span>
+            </div>
+            <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Fast cloud backups &amp; screen sharing</span>
+          </article>
+
+          <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="h-full p-gutter-xl rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest border border-light-outline-variant dark:border-dark-outline-variant flex flex-col justify-between gap-gutter-md">
+            <header class="flex items-center justify-between">
+              <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">Ping &amp; Jitter</span>
+              <span class="material-symbols-outlined text-light-secondary dark:text-dark-secondary" aria-hidden="true">timer</span>
+            </header>
+            <div class="flex items-baseline gap-gutter-md">
+              <div>
+                <span id="metric-ping" data-design-text-token="mono-lg" class="font-mono text-mono-lg text-light-on-surface dark:text-dark-on-surface tabular-nums">14</span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">ms</span>
+              </div>
+              <span data-design-text-token="mono-md" class="font-mono text-mono-md text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">±2.4 ms jitter</span>
+            </div>
+            <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Packet loss: 0.0% (Measured)</span>
+          </article>
+
+          <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="h-full p-gutter-xl rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest border border-light-outline-variant dark:border-dark-outline-variant flex flex-col justify-between gap-gutter-md">
+            <header class="flex items-center justify-between">
+              <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">Signal Strength</span>
+              <span class="material-symbols-outlined text-light-success dark:text-dark-success" aria-hidden="true">network_wifi</span>
+            </header>
+            <div class="flex items-center justify-between gap-gutter-md">
+              <div>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant block">Wi-Fi</span>
+                <span data-design-text-token="mono-md" class="font-mono text-mono-md text-light-on-surface dark:text-dark-on-surface tabular-nums">-46 dBm</span>
+              </div>
+              <div>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant block">Cellular 5G</span>
+                <span data-design-text-token="mono-md" class="font-mono text-mono-md text-light-on-surface dark:text-dark-on-surface tabular-nums">-82 dBm</span>
+              </div>
+            </div>
+            <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-success dark:text-dark-success">Excellent Wi-Fi • Fair Mobile</span>
+          </article>
+        </section>
+
+        <!-- Charts Row: Live Throughput & Signal Timeline -->
+        <section class="grid grid-cols-1 lg:grid-cols-3 gap-gutter-lg">
+          <article class="lg:col-span-2 p-gutter-xl rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-lg">
+            <header class="flex flex-wrap items-center justify-between gap-gutter-md">
+              <div>
+                <h2 data-design-text-token="title-lg" class="font-title text-title-lg text-light-on-surface dark:text-dark-on-surface">Live Download &amp; Upload Throughput</h2>
+                <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Last 60 seconds • Real-time throughput curve (Mbps)</p>
+              </div>
+              <div class="flex items-center gap-gutter-lg">
+                <span class="inline-flex items-center gap-gutter-xs font-label text-label-sm text-light-on-surface dark:text-dark-on-surface">
+                  <span class="w-2.5 h-2.5 rounded-full bg-light-secondary dark:bg-dark-secondary"></span>
+                  Download
+                </span>
+                <span class="inline-flex items-center gap-gutter-xs font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                  <span class="w-2.5 h-2.5 rounded-full bg-light-success dark:bg-dark-success"></span>
+                  Upload
+                </span>
+              </div>
+            </header>
+            <div class="w-full h-52">
+              <svg viewBox="0 0 640 180" class="w-full h-full" role="img" aria-label="Live download and upload speed chart">
+                <line x1="0" y1="36" x2="640" y2="36" stroke="currentColor" class="text-light-outline-variant dark:text-dark-outline-variant" stroke-dasharray="4 4" stroke-width="1"></line>
+                <line x1="0" y1="90" x2="640" y2="90" stroke="currentColor" class="text-light-outline-variant dark:text-dark-outline-variant" stroke-dasharray="4 4" stroke-width="1"></line>
+                <line x1="0" y1="144" x2="640" y2="144" stroke="currentColor" class="text-light-outline-variant dark:text-dark-outline-variant" stroke-dasharray="4 4" stroke-width="1"></line>
+                <path id="dl-path" d="M 0 64 L 64 52 L 128 58 L 192 40 L 256 44 L 320 34 L 384 38 L 448 28 L 512 32 L 576 26 L 640 24" fill="none" stroke="currentColor" class="text-light-secondary dark:text-dark-secondary" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"></path>
+                <path id="ul-path" d="M 0 124 L 64 118 L 128 122 L 192 110 L 256 114 L 320 108 L 384 112 L 448 104 L 512 106 L 576 102 L 640 100" fill="none" stroke="currentColor" class="text-light-success dark:text-dark-success" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>
+              </svg>
+            </div>
+          </article>
+
+          <article class="p-gutter-xl rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest border border-light-outline-variant dark:border-dark-outline-variant flex flex-col justify-between gap-gutter-lg">
+            <header>
+              <h2 data-design-text-token="title-lg" class="font-title text-title-lg text-light-on-surface dark:text-dark-on-surface">Signal Strength Timeline</h2>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Wi-Fi RSSI stability (-30 to -90 dBm)</p>
+            </header>
+            <div class="flex flex-col gap-gutter-md">
+              <div class="flex items-center justify-between">
+                <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface dark:text-dark-on-surface">Current Wi-Fi</span>
+                <span data-design-text-token="mono-md" class="font-mono text-mono-md text-light-success dark:text-dark-success tabular-nums">-46 dBm (Excellent)</span>
+              </div>
+              <div class="w-full h-3 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-low overflow-hidden">
+                <div class="h-full w-[86%] rounded-full bg-light-success dark:bg-dark-success"></div>
+              </div>
+              <div class="flex items-center justify-between pt-gutter-sm">
+                <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface dark:text-dark-on-surface">Current Cellular (5G)</span>
+                <span data-design-text-token="mono-md" class="font-mono text-mono-md text-light-warning dark:text-dark-warning tabular-nums">-82 dBm (Fair)</span>
+              </div>
+              <div class="w-full h-3 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-low overflow-hidden">
+                <div class="h-full w-[58%] rounded-full bg-light-warning dark:bg-dark-warning"></div>
+              </div>
+            </div>
+            <div class="p-gutter-md rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-low flex items-center justify-between">
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Best saved place nearby</span>
+              <a href="../desktop-signal-places/DesktopSignalPlaces.html" data-design-text-token="label-md" class="font-label text-label-md text-light-secondary dark:text-dark-secondary hover:underline">Room 202 (-48 dBm)</a>
+            </div>
+          </article>
+        </section>
+
+        <!-- Recent Test Results Table -->
+        <section class="flex flex-col gap-gutter-md">
+          <div class="flex items-center justify-between">
+            <h2 data-design-text-token="title-lg" class="font-title text-title-lg text-light-on-surface dark:text-dark-on-surface">Recent Test Results</h2>
+            <a href="#test-history" data-design-text-token="label-lg" class="font-label text-label-lg text-light-secondary dark:text-dark-secondary hover:underline">View all history</a>
+          </div>
+          <div data-component-id="table-standard" data-component-type="table" data-component-variant="standard" class="w-full overflow-x-auto rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest border border-light-outline-variant dark:border-dark-outline-variant">
+            <table class="w-full text-left border-collapse">
+              <thead class="bg-light-surface-container-low dark:bg-dark-surface-container-low border-b border-light-outline-variant dark:border-dark-outline-variant">
+                <tr>
+                  <th scope="col" class="px-gutter-lg py-gutter-md"><span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">Date &amp; Time</span></th>
+                  <th scope="col" class="px-gutter-lg py-gutter-md"><span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">Saved Place</span></th>
+                  <th scope="col" class="px-gutter-lg py-gutter-md"><span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">Network</span></th>
+                  <th scope="col" class="px-gutter-lg py-gutter-md"><span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">Download</span></th>
+                  <th scope="col" class="px-gutter-lg py-gutter-md"><span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">Upload</span></th>
+                  <th scope="col" class="px-gutter-lg py-gutter-md"><span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">Ping</span></th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
+                <tr class="hover:bg-light-surface-container-low/50 dark:hover:bg-dark-surface-container-low/50">
+                  <td class="px-gutter-lg py-gutter-md"><span data-design-text-token="body-md" class="font-body text-body-md">Dec 11, 11:42 AM</span></td>
+                  <td class="px-gutter-lg py-gutter-md"><span data-design-text-token="body-md" class="font-body text-body-md font-medium">Room 202</span></td>
+                  <td class="px-gutter-lg py-gutter-md"><span data-design-text-token="label-md" class="font-label text-label-md text-light-success dark:text-dark-success">Wi-Fi 6 • -48 dBm</span></td>
+                  <td class="px-gutter-lg py-gutter-md"><span data-design-text-token="mono-md" class="font-mono text-mono-md tabular-nums">85.4 Mbps</span></td>
+                  <td class="px-gutter-lg py-gutter-md"><span data-design-text-token="mono-md" class="font-mono text-mono-md tabular-nums">25.1 Mbps</span></td>
+                  <td class="px-gutter-lg py-gutter-md"><span data-design-text-token="mono-md" class="font-mono text-mono-md tabular-nums">18 ms</span></td>
+                </tr>
+                <tr class="hover:bg-light-surface-container-low/50 dark:hover:bg-dark-surface-container-low/50">
+                  <td class="px-gutter-lg py-gutter-md"><span data-design-text-token="body-md" class="font-body text-body-md">Dec 11, 10:15 AM</span></td>
+                  <td class="px-gutter-lg py-gutter-md"><span data-design-text-token="body-md" class="font-body text-body-md font-medium">Campus Library</span></td>
+                  <td class="px-gutter-lg py-gutter-md"><span data-design-text-token="label-md" class="font-label text-label-md text-light-success dark:text-dark-success">Wi-Fi 5 • -52 dBm</span></td>
+                  <td class="px-gutter-lg py-gutter-md"><span data-design-text-token="mono-md" class="font-mono text-mono-md tabular-nums">118.2 Mbps</span></td>
+                  <td class="px-gutter-lg py-gutter-md"><span data-design-text-token="mono-md" class="font-mono text-mono-md tabular-nums">41.0 Mbps</span></td>
+                  <td class="px-gutter-lg py-gutter-md"><span data-design-text-token="mono-md" class="font-mono text-mono-md tabular-nums">15 ms</span></td>
+                </tr>
+                <tr class="hover:bg-light-surface-container-low/50 dark:hover:bg-dark-surface-container-low/50">
+                  <td class="px-gutter-lg py-gutter-md"><span data-design-text-token="body-md" class="font-body text-body-md">Dec 10, 08:20 PM</span></td>
+                  <td class="px-gutter-lg py-gutter-md"><span data-design-text-token="body-md" class="font-body text-body-md font-medium">Home — Hall</span></td>
+                  <td class="px-gutter-lg py-gutter-md"><span data-design-text-token="label-md" class="font-label text-label-md text-light-warning dark:text-dark-warning">5G • -84 dBm</span></td>
+                  <td class="px-gutter-lg py-gutter-md"><span data-design-text-token="mono-md" class="font-mono text-mono-md tabular-nums">46.9 Mbps</span></td>
+                  <td class="px-gutter-lg py-gutter-md"><span data-design-text-token="mono-md" class="font-mono text-mono-md tabular-nums">11.4 Mbps</span></td>
+                  <td class="px-gutter-lg py-gutter-md"><span data-design-text-token="mono-md" class="font-mono text-mono-md tabular-nums">34 ms</span></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Save This Location Modal -->
+  <dialog id="save-location-modal" data-component-id="modal-standard" data-component-type="modal" data-component-variant="standard" aria-labelledby="save-modal-title" class="w-full max-w-md p-gutter-xl rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest text-light-on-surface dark:text-dark-on-surface border border-light-outline-variant dark:border-dark-outline-variant shadow-lg backdrop:bg-light-primary/40">
+    <header class="flex items-start justify-between gap-gutter-md mb-gutter-lg">
+      <div>
+        <h2 id="save-modal-title" data-design-text-token="title-lg" class="font-title text-title-lg">Save This Location</h2>
+        <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Stored locally on this device. No cloud sync.</p>
+      </div>
+      <button id="close-save-modal" type="button" aria-label="Close dialog" class="p-gutter-xs rounded-DEFAULT text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-low">
+        <span class="material-symbols-outlined" aria-hidden="true">close</span>
+      </button>
+    </header>
+    <form id="save-location-form" class="flex flex-col gap-gutter-md">
+      <div>
+        <label for="loc-name" data-design-text-token="label-md" class="font-label text-label-md block mb-gutter-xs">Location Name</label>
+        <input id="loc-name" type="text" required placeholder="e.g. Room 202, Bedroom, Laboratory" class="w-full rounded-md border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface text-body-md">
+      </div>
+      <div class="grid grid-cols-2 gap-gutter-md">
+        <div>
+          <label for="loc-building" data-design-text-token="label-md" class="font-label text-label-md block mb-gutter-xs">Building / Area (optional)</label>
+          <input id="loc-building" type="text" placeholder="e.g. Science Block" class="w-full rounded-md border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface text-body-md">
+        </div>
+        <div>
+          <label for="loc-category" data-design-text-token="label-md" class="font-label text-label-md block mb-gutter-xs">Category</label>
+          <select id="loc-category" class="w-full rounded-md border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface text-body-md">
+            <option>College</option>
+            <option>Home</option>
+            <option>Office</option>
+            <option>Public Place</option>
+            <option>Custom</option>
+          </select>
+        </div>
+      </div>
+      <div class="p-gutter-md rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-low flex flex-col gap-gutter-sm">
+        <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Include current measurements</span>
+        <label class="flex items-center gap-gutter-sm text-body-sm"><input type="checkbox" checked class="rounded-sm text-light-secondary"> Wi-Fi Signal (-46 dBm • Campus_Research_5G)</label>
+        <label class="flex items-center gap-gutter-sm text-body-sm"><input type="checkbox" checked class="rounded-sm text-light-secondary"> Cellular Signal (-82 dBm • 5G)</label>
+        <label class="flex items-center gap-gutter-sm text-body-sm"><input type="checkbox" checked class="rounded-sm text-light-secondary"> Speed Test (142.8 / 48.6 Mbps • 14 ms)</label>
+      </div>
+      <footer class="flex items-center justify-end gap-gutter-md pt-gutter-sm">
+        <button id="cancel-save-modal" type="button" class="px-gutter-lg py-gutter-sm rounded-md border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-lg">Cancel</button>
+        <button type="submit" class="px-gutter-lg py-gutter-sm rounded-md bg-light-secondary dark:bg-dark-secondary text-light-on-secondary dark:text-dark-on-secondary font-label text-label-lg">Save Location</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <script>
+    const themeToggle = document.getElementById('theme-toggle');
+    const themeIcon = document.getElementById('theme-icon');
+    themeToggle.addEventListener('click', () => {
+      const isDark = document.documentElement.classList.toggle('dark');
+      themeIcon.textContent = isDark ? 'light_mode' : 'dark_mode';
+    });
+
+    const saveModal = document.getElementById('save-location-modal');
+    document.getElementById('open-save-modal').addEventListener('click', () => saveModal.showModal());
+    document.getElementById('close-save-modal').addEventListener('click', () => saveModal.close());
+    document.getElementById('cancel-save-modal').addEventListener('click', () => saveModal.close());
+    document.getElementById('save-location-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      saveModal.close();
+    });
+
+    const testBtn = document.getElementById('start-speed-test');
+    const testLabel = document.getElementById('speed-test-label');
+    const dlEl = document.getElementById('metric-download');
+    const ulEl = document.getElementById('metric-upload');
+    const pingEl = document.getElementById('metric-ping');
+    let testing = false;
+    testBtn.addEventListener('click', () => {
+      if (testing) return;
+      testing = true;
+      testLabel.textContent = 'Testing...';
+      let step = 0;
+      const timer = setInterval(() => {
+        step++;
+        dlEl.textContent = (128 + Math.random() * 24).toFixed(1);
+        ulEl.textContent = (42 + Math.random() * 12).toFixed(1);
+        pingEl.textContent = Math.round(12 + Math.random() * 5);
+        if (step >= 8) {
+          clearInterval(timer);
+          dlEl.textContent = '146.2';
+          ulEl.textContent = '51.4';
+          pingEl.textContent = '13';
+          testLabel.textContent = 'Start Speed Test';
+          testing = false;
+        }
+      }, 220);
+    });
+  </script>
+
+
+</body></html>

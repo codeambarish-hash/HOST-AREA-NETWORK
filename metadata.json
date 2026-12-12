@@ -1,0 +1,8 @@
+{
+  "name": "HAN",
+  "description": "Host Area Network — local-first network intelligence, signal diagnostics, and saved signal places for Android.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
