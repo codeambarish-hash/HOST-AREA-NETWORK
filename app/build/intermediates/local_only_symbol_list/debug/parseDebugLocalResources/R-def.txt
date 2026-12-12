@@ -1,0 +1,30 @@
+R_DEF: Internal format may change without notice
+local
+drawable ic_launcher_background
+drawable ic_launcher_foreground
+mipmap ic_launcher
+mipmap ic_launcher_round
+string action_cancel
+string action_compare
+string action_save_location
+string action_save_place
+string action_save_this_location
+string action_start_speed_test
+string action_view_details
+string app_name
+string cd_close_sheet
+string cd_han_logo
+string cd_navigate_back
+string cd_refresh_telemetry
+string cd_search_places
+string cd_toggle_theme
+string local_storage_badge
+string local_storage_desc
+string nav_diagnostics
+string nav_history
+string nav_overview
+string nav_places
+string nav_settings
+string nav_speed_test
+string unavailable_on_device
+style Theme.HAN
