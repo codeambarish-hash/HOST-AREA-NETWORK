@@ -603,3 +603,34 @@ fun ActiveSpeedPointsChart(
         }
     }
 }
+
+/**
+ * Subtle, minimal company footer displayed at the bottom of primary and secondary screens.
+ */
+@Composable
+fun HanCompanyFooter(
+    modifier: Modifier = Modifier,
+    showDivider: Boolean = true
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(top = 12.dp, bottom = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        if (showDivider) {
+            androidx.compose.material3.HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                modifier = Modifier.padding(bottom = 10.dp)
+            )
+        }
+        val footerColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+        val footerStyle = MaterialTheme.typography.labelSmall
+        Text(text = "HAN", style = footerStyle, color = footerColor)
+        Text(text = "Developed by AMBARISH", style = footerStyle, color = footerColor)
+        Text(text = "INVICTUS Technology Ltd Pvt", style = footerStyle, color = footerColor)
+        Text(text = "Madurai (MDU)", style = footerStyle, color = footerColor)
+    }
+}
+

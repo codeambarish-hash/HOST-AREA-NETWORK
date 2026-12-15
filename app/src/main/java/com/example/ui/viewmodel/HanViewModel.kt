@@ -17,8 +17,14 @@ import com.example.data.local.PlaceCategory
 import com.example.data.local.SignalPlace
 import com.example.data.local.SpeedUnit
 import com.example.data.local.ThemeMode
+import com.example.data.local.room.HanDatabase
+import com.example.data.local.room.HanDiagnosticsRepository
+import com.example.data.local.room.NetworkEventEntity
+import com.example.data.local.room.SignalDiagnosticEntity
+import com.example.data.local.room.SpeedTestEntity
 import com.example.data.telemetry.AndroidNetworkMonitor
 import com.example.data.telemetry.DefaultLiveMonitoringController
+import com.example.data.telemetry.DiagnosticCheckStatus
 import com.example.data.telemetry.DiagnosticsEngine
 import com.example.data.telemetry.DiagnosticsSuiteState
 import com.example.data.telemetry.DnsDiagnosticsState
@@ -27,14 +33,21 @@ import com.example.data.telemetry.LiveMonitoringController
 import com.example.data.telemetry.LiveNetworkSnapshot
 import com.example.data.telemetry.MonitoringConfig
 import com.example.data.telemetry.MonitoringState
+import com.example.data.telemetry.NetworkOptimizationState
+import com.example.data.telemetry.NetworkOptimizer
 import com.example.data.telemetry.NetworkSnapshot
+import com.example.data.telemetry.NetworkStatusNotificationTracker
+import com.example.data.telemetry.OptimizationPhase
+import com.example.data.telemetry.OptimizationSnapshotSummary
 import com.example.data.telemetry.PingDiagnosticsState
 import com.example.data.telemetry.SpeedTestEngine
 import com.example.data.telemetry.SpeedTestPhase
 import com.example.data.telemetry.SpeedTestUiState
-import com.example.data.telemetry.ThroughputPoint
 import com.example.data.telemetry.toHanError
 import com.example.data.telemetry.toUserVisibleError
+import com.example.ui.components.FeedbackType
+import com.example.ui.components.HanFeedbackManager
+import com.example.ui.components.HanFeedbackMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -49,17 +62,51 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
+import java.util.Calendar
+import java.util.Locale
 
 enum class DateRangeFilter(val label: String, val durationMillis: Long?) {
     ALL_TIME("All Time", null),
-    LAST_24H("24h", 24L * 60L * 60L * 1000L),
-    LAST_7D("7d", 7L * 24L * 60L * 60L * 1000L),
-    LAST_30D("30d", 30L * 24L * 60L * 60L * 1000L);
+    TODAY("Today", null),
+    LAST_7D("Last 7 days", 7L * 24L * 60L * 60L * 1000L),
+    LAST_30D("Last 30 days", 30L * 24L * 60L * 60L * 1000L),
+    CUSTOM("Custom range", null);
 
-    fun matches(timestampMillis: Long, nowMillis: Long = System.currentTimeMillis()): Boolean {
-        val window = durationMillis ?: return true
-        return timestampMillis >= (nowMillis - window)
+    fun matches(
+        timestampMillis: Long,
+        nowMillis: Long = System.currentTimeMillis(),
+        customStartMillis: Long? = null,
+        customEndMillis: Long? = null
+    ): Boolean = when (this) {
+        ALL_TIME -> true
+        TODAY -> {
+            val cal = Calendar.getInstance().apply {
+                timeInMillis = nowMillis
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+            timestampMillis >= cal.timeInMillis
+        }
+        CUSTOM -> {
+            val startOk = customStartMillis == null || timestampMillis >= customStartMillis
+            val endOk = customEndMillis == null || timestampMillis <= customEndMillis
+            startOk && endOk
+        }
+        else -> {
+            val window = durationMillis ?: return true
+            timestampMillis >= (nowMillis - window)
+        }
     }
+}
+
+enum class HistoryCategoryFilter(val label: String) {
+    ALL("All"),
+    WIFI("Wi-Fi"),
+    MOBILE_DATA("Mobile Data"),
+    SPEED_TESTS("Speed Tests"),
+    OPTIMIZATION_EVENTS("Optimization Events")
 }
 
 enum class HistorySortOption(val label: String) {
@@ -72,12 +119,21 @@ enum class HistorySortOption(val label: String) {
 
 class HanViewModel(application: Application) : AndroidViewModel(application) {
 
+    private val hanDatabase = HanDatabase.getInstance(application)
+    private val diagnosticsEngine = DiagnosticsEngine()
+
     private val repository = HanRepository(
         jsonStore = HanJsonStore(File(application.filesDir, "han-data")),
+        diagnosticsRepository = HanDiagnosticsRepository(
+            diagnosticDao = hanDatabase.signalDiagnosticDao(),
+            speedTestDao = hanDatabase.speedTestDao(),
+            networkEventDao = hanDatabase.networkEventDao()
+        ),
         preferences = HanPreferencesRepository(application),
         networkMonitor = AndroidNetworkMonitor(application),
         speedTestEngine = SpeedTestEngine(),
-        diagnosticsEngine = DiagnosticsEngine()
+        diagnosticsEngine = diagnosticsEngine,
+        networkOptimizer = NetworkOptimizer(diagnosticsEngine)
     )
 
     val settings: StateFlow<HanSettings> = repository.settings.stateIn(
@@ -93,6 +149,25 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
     )
 
     val allMeasurements: StateFlow<List<MeasurementRecord>> = repository.measurements.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList()
+    )
+
+    // Persistent offline Room streams
+    val roomDiagnostics: StateFlow<List<SignalDiagnosticEntity>> = repository.roomDiagnostics.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList()
+    )
+
+    val roomSpeedTests: StateFlow<List<SpeedTestEntity>> = repository.roomSpeedTests.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList()
+    )
+
+    val roomNetworkEvents: StateFlow<List<NetworkEventEntity>> = repository.roomNetworkEvents.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = emptyList()
@@ -124,15 +199,17 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
                 runPing = cfg.runPingTests,
                 runDownload = cfg.runDownloadTests,
                 runUpload = cfg.runUploadTests,
-                maxDurationSeconds = cfg.activeTestDurationSeconds,
+                maxDurationSeconds = 16L,
                 currentTransportProvider = { repository.captureNetworkSnapshot().transport }
-            ) { _, _, _, _, _, _, _ -> }
+            ) { _, _, _, _, _ -> }
         }
     )
 
     val monitoringState: StateFlow<MonitoringState> = liveController.state
     val liveSnapshot: StateFlow<LiveNetworkSnapshot> = liveController.liveSnapshot
     val recentLivePoints: StateFlow<List<LiveMeasurementPoint>> = liveController.recentPoints
+    val signalHistoryLast10Minutes: StateFlow<List<LiveMeasurementPoint>> =
+        liveController.signalHistoryLast10Minutes
 
     val snapshot: StateFlow<NetworkSnapshot> = liveSnapshot
         .map { it.network }
@@ -142,19 +219,11 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
             initialValue = NetworkSnapshot()
         )
 
-    val signalHistoryDbm: StateFlow<List<Int>> = recentLivePoints
-        .map { pts -> pts.mapNotNull { it.wifiRssiDbm ?: it.cellularSignalDbm }.takeLast(24) }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
-            initialValue = emptyList()
-        )
-
-    private val _throughputHistory = MutableStateFlow<List<ThroughputPoint>>(emptyList())
-    val throughputHistory: StateFlow<List<ThroughputPoint>> = _throughputHistory.asStateFlow()
-
     private val _speedTestState = MutableStateFlow(SpeedTestUiState())
     val speedTestState: StateFlow<SpeedTestUiState> = _speedTestState.asStateFlow()
+
+    private val _optimizationState = MutableStateFlow(NetworkOptimizationState())
+    val optimizationState: StateFlow<NetworkOptimizationState> = _optimizationState.asStateFlow()
 
     private val _diagnosticsSuite = MutableStateFlow(DiagnosticsSuiteState())
     val diagnosticsSuite: StateFlow<DiagnosticsSuiteState> = _diagnosticsSuite.asStateFlow()
@@ -228,67 +297,65 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
         initialValue = null
     )
 
-    // History filtering & sorting
+    // History filtering (Room Diagnostics, Speed Tests, Optimization & Connectivity Events)
     private val _historySearchQuery = MutableStateFlow("")
     val historySearchQuery: StateFlow<String> = _historySearchQuery.asStateFlow()
-
-    private val _historyTransportFilter = MutableStateFlow<NetworkTransport?>(null)
-    val historyTransportFilter: StateFlow<NetworkTransport?> = _historyTransportFilter.asStateFlow()
 
     private val _historyDateRange = MutableStateFlow(DateRangeFilter.ALL_TIME)
     val historyDateRange: StateFlow<DateRangeFilter> = _historyDateRange.asStateFlow()
 
-    private val _historyCaptureModeFilter = MutableStateFlow<CaptureMode?>(null)
-    val historyCaptureModeFilter: StateFlow<CaptureMode?> = _historyCaptureModeFilter.asStateFlow()
+    private val _customDateStartMillis = MutableStateFlow<Long?>(null)
+    val customDateStartMillis: StateFlow<Long?> = _customDateStartMillis.asStateFlow()
 
-    private val _historyPlaceFilter = MutableStateFlow<String?>(null)
-    val historyPlaceFilter: StateFlow<String?> = _historyPlaceFilter.asStateFlow()
+    private val _customDateEndMillis = MutableStateFlow<Long?>(null)
+    val customDateEndMillis: StateFlow<Long?> = _customDateEndMillis.asStateFlow()
 
-    private val _historySortOption = MutableStateFlow(HistorySortOption.NEWEST)
-    val historySortOption: StateFlow<HistorySortOption> = _historySortOption.asStateFlow()
+    private val _historyCategoryFilter = MutableStateFlow(HistoryCategoryFilter.ALL)
+    val historyCategoryFilter: StateFlow<HistoryCategoryFilter> = _historyCategoryFilter.asStateFlow()
 
-    private data class HistoryFilterParams(
+    private data class RoomHistoryFilterParams(
         val query: String,
-        val transport: NetworkTransport?,
         val dateRange: DateRangeFilter,
-        val captureMode: CaptureMode?,
-        val placeId: String?
+        val customStart: Long?,
+        val customEnd: Long?,
+        val category: HistoryCategoryFilter
     )
 
-    private val historyFilterParams = combine(
+    private val roomHistoryFilterParams = combine(
         historySearchQuery,
-        historyTransportFilter,
         historyDateRange,
-        historyCaptureModeFilter,
-        historyPlaceFilter
-    ) { q, t, d, c, p -> HistoryFilterParams(q, t, d, c, p) }
+        customDateStartMillis,
+        customDateEndMillis,
+        historyCategoryFilter
+    ) { q, range, start, end, cat ->
+        RoomHistoryFilterParams(q, range, start, end, cat)
+    }
 
-    val filteredMeasurements: StateFlow<List<MeasurementRecord>> = combine(
-        allMeasurements,
-        historyFilterParams,
-        historySortOption
-    ) { list, params, sort ->
+    val filteredRoomDiagnostics: StateFlow<List<SignalDiagnosticEntity>> = combine(
+        roomDiagnostics,
+        roomHistoryFilterParams
+    ) { items, params ->
         val q = params.query.trim().lowercase()
-        val filtered = list.filter { m ->
-            val matchesTransport = params.transport == null || m.transport == params.transport
-            val matchesDate = params.dateRange.matches(m.capturedAtMillis)
-            val matchesMode = params.captureMode == null || m.captureMode == params.captureMode
-            val matchesPlace = params.placeId == null || m.placeId == params.placeId
-            val matchesQuery = q.isEmpty() ||
-                m.placeName.lowercase().contains(q) ||
-                (m.wifiSsid?.lowercase()?.contains(q) == true) ||
-                (m.cellularOperator?.lowercase()?.contains(q) == true) ||
-                (m.networkLabel?.lowercase()?.contains(q) == true)
-            matchesTransport && matchesDate && matchesMode && matchesPlace && matchesQuery
-        }
-        when (sort) {
-            HistorySortOption.NEWEST -> filtered.sortedByDescending { it.capturedAtMillis }
-            HistorySortOption.FASTEST_DOWNLOAD -> filtered.sortedByDescending { it.downloadMbps ?: -1.0 }
-            HistorySortOption.LOWEST_PING -> filtered.sortedBy { it.pingMs ?: Double.MAX_VALUE }
-            HistorySortOption.STRONGEST_WIFI -> filtered.sortedByDescending { it.wifiRssiDbm ?: Int.MIN_VALUE }
-            HistorySortOption.STRONGEST_CELLULAR -> filtered.sortedByDescending {
-                it.nrSsRsrpDbm ?: it.lteRsrpDbm ?: it.cellularGenericDbm ?: Int.MIN_VALUE
+        items.filter { d ->
+            val matchesDate = params.dateRange.matches(
+                timestampMillis = d.timestamp,
+                customStartMillis = params.customStart,
+                customEndMillis = params.customEnd
+            )
+            val matchesCategory = when (params.category) {
+                HistoryCategoryFilter.ALL -> true
+                HistoryCategoryFilter.WIFI -> d.networkType.equals(HanDiagnosticsRepository.NETWORK_TYPE_WIFI, ignoreCase = true)
+                HistoryCategoryFilter.MOBILE_DATA -> d.networkType.equals(HanDiagnosticsRepository.NETWORK_TYPE_MOBILE, ignoreCase = true)
+                HistoryCategoryFilter.SPEED_TESTS -> d.downloadSpeedMbps != null || d.uploadSpeedMbps != null
+                HistoryCategoryFilter.OPTIMIZATION_EVENTS -> false
             }
+            val matchesQuery = q.isEmpty() ||
+                d.networkType.lowercase().contains(q) ||
+                (d.wifiSSID?.lowercase()?.contains(q) == true) ||
+                (d.cellularOperator?.lowercase()?.contains(q) == true) ||
+                d.signalQuality.lowercase().contains(q) ||
+                d.diagnosticSummary.lowercase().contains(q)
+            matchesDate && matchesCategory && matchesQuery
         }
     }.stateIn(
         scope = viewModelScope,
@@ -296,12 +363,82 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
         initialValue = emptyList()
     )
 
-    private val _snackbarMessage = MutableStateFlow<String?>(null)
-    val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
+    val filteredRoomSpeedTests: StateFlow<List<SpeedTestEntity>> = combine(
+        roomSpeedTests,
+        roomHistoryFilterParams
+    ) { items, params ->
+        val q = params.query.trim().lowercase()
+        items.filter { s ->
+            val matchesDate = params.dateRange.matches(
+                timestampMillis = s.timestamp,
+                customStartMillis = params.customStart,
+                customEndMillis = params.customEnd
+            )
+            val matchesCategory = when (params.category) {
+                HistoryCategoryFilter.ALL, HistoryCategoryFilter.SPEED_TESTS -> true
+                HistoryCategoryFilter.WIFI -> s.networkType.equals(HanDiagnosticsRepository.NETWORK_TYPE_WIFI, ignoreCase = true)
+                HistoryCategoryFilter.MOBILE_DATA -> s.networkType.equals(HanDiagnosticsRepository.NETWORK_TYPE_MOBILE, ignoreCase = true)
+                HistoryCategoryFilter.OPTIMIZATION_EVENTS -> false
+            }
+            val matchesQuery = q.isEmpty() ||
+                s.networkType.lowercase().contains(q) ||
+                s.testEndpoint.lowercase().contains(q) ||
+                s.testStatus.lowercase().contains(q)
+            matchesDate && matchesCategory && matchesQuery
+        }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList()
+    )
+
+    val filteredRoomEvents: StateFlow<List<NetworkEventEntity>> = combine(
+        roomNetworkEvents,
+        roomHistoryFilterParams
+    ) { items, params ->
+        val q = params.query.trim().lowercase()
+        items.filter { e ->
+            val matchesDate = params.dateRange.matches(
+                timestampMillis = e.timestamp,
+                customStartMillis = params.customStart,
+                customEndMillis = params.customEnd
+            )
+            val matchesCategory = when (params.category) {
+                HistoryCategoryFilter.ALL -> true
+                HistoryCategoryFilter.OPTIMIZATION_EVENTS ->
+                    e.eventType == HanDiagnosticsRepository.EVENT_OPTIMIZATION ||
+                        e.eventType == HanDiagnosticsRepository.EVENT_AIRPLANE_REFRESH
+                HistoryCategoryFilter.WIFI ->
+                    e.currentNetworkType.equals(HanDiagnosticsRepository.NETWORK_TYPE_WIFI, ignoreCase = true) ||
+                        e.previousNetworkType.equals(HanDiagnosticsRepository.NETWORK_TYPE_WIFI, ignoreCase = true)
+                HistoryCategoryFilter.MOBILE_DATA ->
+                    e.currentNetworkType.equals(HanDiagnosticsRepository.NETWORK_TYPE_MOBILE, ignoreCase = true) ||
+                        e.previousNetworkType.equals(HanDiagnosticsRepository.NETWORK_TYPE_MOBILE, ignoreCase = true)
+                HistoryCategoryFilter.SPEED_TESTS -> false
+            }
+            val matchesQuery = q.isEmpty() ||
+                e.eventType.lowercase().contains(q) ||
+                e.description.lowercase().contains(q) ||
+                (e.currentNetworkType?.lowercase()?.contains(q) == true) ||
+                (e.previousNetworkType?.lowercase()?.contains(q) == true)
+            matchesDate && matchesCategory && matchesQuery
+        }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList()
+    )
+
+    private val feedbackManager = HanFeedbackManager()
+    val feedbackMessage: StateFlow<HanFeedbackMessage?> = feedbackManager.currentFeedback
+    private val networkStatusTracker = NetworkStatusNotificationTracker()
 
     private var speedTestJob: Job? = null
     private var diagnosticsJob: Job? = null
+    private var optimizationJob: Job? = null
+    private var airplaneReconnectJob: Job? = null
     private var lastManualRefreshMillis: Long = 0L
+    private var lastObservedTransport: NetworkTransport? = null
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
@@ -321,62 +458,120 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
         }
+        // Record verified network transport transitions into Room NetworkEventEntity
+        viewModelScope.launch(Dispatchers.IO) {
+            snapshot
+                .map { it.transport }
+                .distinctUntilChanged()
+                .collect { newTransport ->
+                    val prev = lastObservedTransport
+                    lastObservedTransport = newTransport
+                    if (prev != null && prev != newTransport) {
+                        val prevLabel = HanDiagnosticsRepository.normalizeNetworkType(prev)
+                        val newLabel = HanDiagnosticsRepository.normalizeNetworkType(newTransport)
+                        runCatching {
+                            repository.insertRoomNetworkEvent(
+                                NetworkEventEntity(
+                                    timestamp = System.currentTimeMillis(),
+                                    eventType = HanDiagnosticsRepository.EVENT_CONNECTIVITY_CHANGE,
+                                    previousNetworkType = prevLabel,
+                                    currentNetworkType = newLabel,
+                                    description = "Network transport changed from $prevLabel to $newLabel."
+                                )
+                            )
+                        }
+                    }
+                }
+        }
+        // Global Network Status & No-Signal Notification System backed by genuine Android API states
+        viewModelScope.launch(Dispatchers.IO) {
+            snapshot.collect { snap ->
+                val alert = networkStatusTracker.evaluateTransition(snap)
+                if (alert != null) {
+                    feedbackManager.show(alert.message, alert.type)
+                }
+            }
+        }
     }
 
     override fun onCleared() {
         super.onCleared()
         speedTestJob?.cancel()
         diagnosticsJob?.cancel()
+        optimizationJob?.cancel()
+        airplaneReconnectJob?.cancel()
         liveController.close()
     }
 
-    // --- Section 26 Live Monitoring Controls ---
+    // --- Real-Time Monitoring Controls ---
 
     fun startLiveMonitoring() {
         viewModelScope.launch(Dispatchers.IO) {
             liveController.start(settings.value.monitoringConfig)
+            feedbackManager.showSuccess("Monitoring started")
         }
     }
 
     fun pauseLiveMonitoring() {
         viewModelScope.launch(Dispatchers.IO) {
             liveController.pause("Paused by user")
+            feedbackManager.showInfo("Monitoring paused")
         }
     }
 
     fun resumeLiveMonitoring() {
         viewModelScope.launch(Dispatchers.IO) {
             liveController.resume()
+            feedbackManager.showSuccess("Monitoring resumed")
         }
     }
 
     fun stopLiveMonitoring() {
         viewModelScope.launch(Dispatchers.IO) {
             liveController.stop()
+            feedbackManager.showInfo("Monitoring stopped")
         }
     }
 
-    /**
-     * Strictly passive refresh (Android telemetry APIs only — never runs an active speed test).
-     */
     fun refreshTelemetryNow(force: Boolean = false) {
         val now = System.currentTimeMillis()
         if (!force && now - lastManualRefreshMillis < 500L) return
         lastManualRefreshMillis = now
         viewModelScope.launch(Dispatchers.IO) {
             liveController.refreshNow()
+            if (force) {
+                val alert = NetworkStatusNotificationTracker.evaluateGeneralRefresh(snapshot.value)
+                feedbackManager.show(alert.message, alert.type)
+            }
+        }
+    }
+
+    fun refreshWifiAnalyzer() {
+        viewModelScope.launch(Dispatchers.IO) {
+            liveController.refreshNow()
+            val alert = NetworkStatusNotificationTracker.evaluateWifiRefresh(snapshot.value)
+            feedbackManager.show(alert.message, alert.type)
+        }
+    }
+
+    fun refreshMobileSignal() {
+        viewModelScope.launch(Dispatchers.IO) {
+            liveController.refreshNow()
+            val alert = NetworkStatusNotificationTracker.evaluateMobileRefresh(snapshot.value)
+            feedbackManager.show(alert.message, alert.type)
         }
     }
 
     fun updateMonitoringConfig(config: MonitoringConfig) {
         val errors = config.validate()
         if (errors.isNotEmpty()) {
-            postSnackbar(errors.first())
+            feedbackManager.showWarning("Invalid settings")
             return
         }
         viewModelScope.launch {
             repository.updateMonitoringConfig(config)
             liveController.updateConfig(config)
+            feedbackManager.showSuccess("Settings saved")
         }
     }
 
@@ -386,14 +581,304 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
             activeSpeedMonitoringEnabled = true
         )
         updateMonitoringConfig(updated)
-        postSnackbar("Active speed monitoring enabled (${updated.activeTestIntervalMinutes}m interval)")
+    }
+
+    // --- Safe Network Optimization Workflow ---
+
+    fun runNetworkOptimization(
+        triggeredAfterAirplaneGuide: Boolean = false,
+        connectivityReturnDetected: Boolean = false,
+        explicitBeforeSnapshot: NetworkSnapshot? = null
+    ) {
+        optimizationJob?.cancel()
+        airplaneReconnectJob?.cancel()
+        optimizationJob = viewModelScope.launch {
+            feedbackManager.showLoading("Optimizing network…")
+            val beforeSnap = explicitBeforeSnapshot ?: repository.captureNetworkSnapshot()
+            _optimizationState.value = NetworkOptimizationState(
+                phase = OptimizationPhase.RUNNING,
+                beforeSnapshot = OptimizationSnapshotSummary.fromSnapshot(beforeSnap),
+                airplaneGuideLaunched = triggeredAfterAirplaneGuide,
+                connectivityReturnDetected = connectivityReturnDetected
+            )
+
+            val resultState = repository.runSafeOptimization(
+                beforeSnapshot = beforeSnap,
+                refreshSnapshot = {
+                    liveController.refreshNow()
+                    repository.captureNetworkSnapshot()
+                },
+                resumeMonitoring = {
+                    if (monitoringState.value == MonitoringState.PAUSED) {
+                        liveController.resume()
+                    } else if (monitoringState.value == MonitoringState.STOPPED || monitoringState.value == MonitoringState.FAILED) {
+                        liveController.start(settings.value.monitoringConfig)
+                    }
+                },
+                triggeredAfterAirplaneGuide = triggeredAfterAirplaneGuide,
+                connectivityReturnDetected = connectivityReturnDetected
+            )
+
+            val afterSnap = repository.captureNetworkSnapshot()
+            val completedAt = resultState.completedAtMillis ?: System.currentTimeMillis()
+
+            // Persist optimization event & fresh diagnostic in Room Database (never overwrites old rows)
+            runCatching {
+                repository.insertRoomNetworkEvent(
+                    NetworkEventEntity(
+                        timestamp = completedAt,
+                        eventType = if (triggeredAfterAirplaneGuide) {
+                            HanDiagnosticsRepository.EVENT_AIRPLANE_REFRESH
+                        } else {
+                            HanDiagnosticsRepository.EVENT_OPTIMIZATION
+                        },
+                        previousNetworkType = resultState.beforeSnapshot?.networkType,
+                        currentNetworkType = resultState.afterSnapshot?.networkType,
+                        description = resultState.summaryText
+                    )
+                )
+                repository.insertRoomDiagnostic(
+                    HanDiagnosticsRepository.createDiagnosticEntity(
+                        snapshot = afterSnap,
+                        diagnosticSummary = resultState.summaryText,
+                        timestampMillis = completedAt
+                    )
+                )
+            }
+
+            _optimizationState.value = resultState.copy(savedToRoom = true)
+            if (afterSnap.isValidated) {
+                feedbackManager.showSuccess("Optimization completed")
+            } else {
+                feedbackManager.showWarning("Reconnect required")
+            }
+        }
     }
 
     /**
-     * Spec Section 26.11: Save the currently observed live monitoring snapshot to an existing
-     * or newly created named place. Preserves original captured timestamp, real statuses/sources,
-     * never writes 0 for missing metrics, and always appends without overwriting earlier results.
+     * Guided Airplane Mode refresh workflow:
+     * Never toggles Airplane Mode programmatically. Records current state, enters AWAITING_RECONNECT,
+     * and watches Android ConnectivityManager callbacks to detect when connectivity returns so it can
+     * automatically resume monitoring, refresh measurements, run fresh diagnostics, and persist to Room.
      */
+    fun startGuidedAirplaneRefresh() {
+        val beforeSnap = repository.captureNetworkSnapshot()
+        _optimizationState.update { current ->
+            current.copy(
+                phase = OptimizationPhase.AWAITING_RECONNECT,
+                beforeSnapshot = current.beforeSnapshot ?: OptimizationSnapshotSummary.fromSnapshot(beforeSnap),
+                airplaneGuideLaunched = true,
+                connectivityReturnDetected = false
+            )
+        }
+        airplaneReconnectJob?.cancel()
+        airplaneReconnectJob = viewModelScope.launch(Dispatchers.IO) {
+            var sawDisconnect = !beforeSnap.isOnline
+            repository.observeRadioAndNetworkEvents().collect {
+                val nowSnap = repository.captureNetworkSnapshot()
+                if (!nowSnap.isOnline) {
+                    sawDisconnect = true
+                } else if (sawDisconnect && nowSnap.isOnline) {
+                    // Genuine connectivity return detected via ConnectivityManager callbacks!
+                    runNetworkOptimization(
+                        triggeredAfterAirplaneGuide = true,
+                        connectivityReturnDetected = true,
+                        explicitBeforeSnapshot = beforeSnap
+                    )
+                    airplaneReconnectJob?.cancel()
+                }
+            }
+        }
+    }
+
+    fun recheckAfterManualOptimizationAction() {
+        val beforeSnap = repository.captureNetworkSnapshot()
+        runNetworkOptimization(
+            triggeredAfterAirplaneGuide = _optimizationState.value.airplaneGuideLaunched,
+            connectivityReturnDetected = beforeSnap.isOnline,
+            explicitBeforeSnapshot = beforeSnap
+        )
+    }
+
+    // --- Exact 8-Second Speed Test ---
+
+    fun startSpeedTest(
+        targetPlace: SignalPlace? = null,
+        captureMode: CaptureMode = CaptureMode.COMPLETE_TEST
+    ) {
+        if (_speedTestState.value.phase.isActive) return
+        val cfg = settings.value.monitoringConfig
+        if (!cfg.runPingTests && !cfg.runDownloadTests && !cfg.runUploadTests) {
+            feedbackManager.showWarning("Speed test unavailable")
+            return
+        }
+        val initialSnap = repository.captureNetworkSnapshot()
+        if (initialSnap.isAirplaneModeOn && !initialSnap.isOnline) {
+            feedbackManager.showWarning("Airplane Mode is on")
+            return
+        }
+        if (!initialSnap.isOnline || initialSnap.transport == NetworkTransport.NONE) {
+            feedbackManager.showError("No internet connection")
+            return
+        }
+        speedTestJob?.cancel()
+        speedTestJob = viewModelScope.launch {
+            feedbackManager.showLoading("Test started")
+            _speedTestState.value = SpeedTestUiState(
+                phase = SpeedTestPhase.PREPARING,
+                progress = 0.02f,
+                phaseProgress = 0f,
+                remainingSeconds = 8,
+                statusMessage = "Testing…"
+            )
+            val pingHost = settings.value.defaultPingHost
+            try {
+                // Strictly hide intermediate Mbps readings during the test; only track phase & countdown
+                val result = repository.runSpeedTest(
+                    pingHost = pingHost,
+                    runPing = cfg.runPingTests,
+                    runDownload = cfg.runDownloadTests,
+                    runUpload = cfg.runUploadTests,
+                    maxDurationSeconds = 16L,
+                    currentTransportProvider = { repository.captureNetworkSnapshot().transport }
+                ) { phase, overallProgress, phaseProgress, remainingSeconds, endpointLabel ->
+                    _speedTestState.update { current ->
+                        current.copy(
+                            phase = phase,
+                            progress = overallProgress,
+                            phaseProgress = phaseProgress,
+                            remainingSeconds = remainingSeconds,
+                            endpointLabel = endpointLabel,
+                            statusMessage = phase.label,
+                            errorMessage = null,
+                            userError = null
+                        )
+                    }
+                }
+
+                result.onSuccess { summary ->
+                    val snap = repository.captureNetworkSnapshot()
+                    val now = System.currentTimeMillis()
+                    val netTypeLabel = HanDiagnosticsRepository.normalizeNetworkType(snap.transport)
+
+                    liveController.recordManualSpeedSuccess(summary, snap, now)
+                    _speedTestState.value = SpeedTestUiState(
+                        phase = SpeedTestPhase.COMPLETED,
+                        progress = 1f,
+                        phaseProgress = 1f,
+                        remainingSeconds = 0,
+                        downloadMbps = summary.downloadMbps,
+                        uploadMbps = summary.uploadMbps,
+                        downloadDurationSeconds = summary.downloadDurationSeconds,
+                        uploadDurationSeconds = summary.uploadDurationSeconds,
+                        pingMs = summary.pingMs,
+                        jitterMs = summary.jitterMs,
+                        packetLossPercent = summary.packetLossPercent,
+                        networkTypeLabel = netTypeLabel,
+                        endpointLabel = summary.endpointLabel,
+                        statusMessage = "Completed • Final average speed recorded",
+                        lastCompletedMillis = now,
+                        autoSavedToRoom = true
+                    )
+
+                    // Automatically save completed speed test & full diagnostic record in Room (append-only)
+                    val summaryLine = buildString {
+                        append("Speed Test on $netTypeLabel: ")
+                        append("Down ${summary.downloadMbps?.let { String.format(Locale.US, "%.2f Mbps", it) } ?: "Unavailable"}, ")
+                        append("Up ${summary.uploadMbps?.let { String.format(Locale.US, "%.2f Mbps", it) } ?: "Unavailable"}")
+                        summary.pingMs?.let { append(", Ping ${String.format(Locale.US, "%.1f ms", it)}") }
+                    }
+                    runCatching {
+                        repository.insertRoomSpeedTest(
+                            HanDiagnosticsRepository.createSpeedTestEntity(
+                                snapshot = snap,
+                                summary = summary,
+                                status = "COMPLETED",
+                                endpointLabel = summary.endpointLabel,
+                                timestampMillis = now
+                            )
+                        )
+                        repository.insertRoomDiagnostic(
+                            HanDiagnosticsRepository.createDiagnosticEntity(
+                                snapshot = snap,
+                                speedSummary = summary,
+                                diagnosticSummary = summaryLine,
+                                timestampMillis = now
+                            )
+                        )
+                    }
+
+                    // Also append to local places measurement store so Places comparison stays in sync
+                    val record = repository.buildMeasurementRecord(
+                        place = targetPlace,
+                        captureMode = captureMode,
+                        snapshot = snap,
+                        speedSummary = summary,
+                        capturedAtMillis = now
+                    )
+                    repository.appendMeasurement(record)
+                    if (targetPlace != null) {
+                        feedbackManager.showSuccess("Result saved")
+                    } else {
+                        val alert = NetworkStatusNotificationTracker.evaluateSpeedTestSuccess(summary)
+                        feedbackManager.show(alert.message, alert.type)
+                    }
+                }.onFailure { err ->
+                    val hanError = err.toHanError("speed test")
+                    val userError = hanError.toUserVisibleError()
+                    val snap = repository.captureNetworkSnapshot()
+                    val now = System.currentTimeMillis()
+                    liveController.recordManualSpeedFailure(userError.explanation, snap, now)
+                    runCatching {
+                        repository.insertRoomSpeedTest(
+                            HanDiagnosticsRepository.createSpeedTestEntity(
+                                snapshot = snap,
+                                summary = null,
+                                status = "FAILED: ${userError.title}",
+                                endpointLabel = SpeedTestEngine.DEFAULT_ENDPOINT.label,
+                                timestampMillis = now
+                            )
+                        )
+                    }
+                    _speedTestState.update {
+                        it.copy(
+                            phase = SpeedTestPhase.ERROR,
+                            progress = 0f,
+                            phaseProgress = 0f,
+                            remainingSeconds = 0,
+                            errorMessage = userError.explanation,
+                            userError = userError,
+                            autoSavedToRoom = false
+                        )
+                    }
+                    val alert = NetworkStatusNotificationTracker.evaluateSpeedTestError(hanError, snap)
+                    feedbackManager.show(alert.message, alert.type)
+                }
+            } catch (_: CancellationException) {
+                _speedTestState.update {
+                    it.copy(
+                        phase = SpeedTestPhase.CANCELLED,
+                        progress = 0f,
+                        phaseProgress = 0f,
+                        remainingSeconds = 0,
+                        statusMessage = "Test interrupted",
+                        errorMessage = null,
+                        userError = null
+                    )
+                }
+                feedbackManager.showWarning("Test interrupted")
+            }
+        }
+    }
+
+    fun cancelSpeedTest() {
+        if (_speedTestState.value.phase.isActive) {
+            speedTestJob?.cancel()
+        }
+    }
+
+    // --- Live Snapshot, Places, & Diagnostic Persistence ---
+
     fun saveCurrentLiveMeasurement(
         existingPlace: SignalPlace? = null,
         newPlaceName: String? = null,
@@ -404,7 +889,7 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         val currentLive = liveSnapshot.value
         if (!currentLive.hasAnyActualObservation) {
-            postSnackbar("No actual network observation available to save yet.")
+            feedbackManager.showWarning("No signal data")
             return
         }
         viewModelScope.launch {
@@ -426,139 +911,19 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
                 liveSnapshot = currentLive
             )
             repository.appendMeasurement(record)
-            val label = targetPlace?.name ?: "Unassigned History"
-            postSnackbar("Saved live snapshot to $label")
-        }
-    }
-
-    fun startSpeedTest(
-        targetPlace: SignalPlace? = null,
-        captureMode: CaptureMode = CaptureMode.COMPLETE_TEST
-    ) {
-        if (_speedTestState.value.phase.isActive) return
-        val cfg = settings.value.monitoringConfig
-        if (!cfg.runPingTests && !cfg.runDownloadTests && !cfg.runUploadTests) {
-            postSnackbar("Enable at least one phase (Ping, Download, or Upload) in Settings.")
-            return
-        }
-        speedTestJob?.cancel()
-        speedTestJob = viewModelScope.launch {
-            _speedTestState.value = SpeedTestUiState(
-                phase = SpeedTestPhase.PREPARING,
-                progress = 0.03f,
-                statusMessage = "Preparing latency & throughput probes…"
-            )
-            val pingHost = settings.value.defaultPingHost
-            try {
-                val result = repository.runSpeedTest(
-                    pingHost = pingHost,
-                    runPing = cfg.runPingTests,
-                    runDownload = cfg.runDownloadTests,
-                    runUpload = cfg.runUploadTests,
-                    maxDurationSeconds = cfg.activeTestDurationSeconds,
-                    currentTransportProvider = { repository.captureNetworkSnapshot().transport }
-                ) { phase, progress, liveMbps, ping, jitter, loss, endpointLabel ->
-                    _speedTestState.update { current ->
-                        current.copy(
-                            phase = phase,
-                            progress = progress,
-                            currentLiveMbps = liveMbps,
-                            downloadMbps = if (phase == SpeedTestPhase.DOWNLOAD && liveMbps > 0) liveMbps else current.downloadMbps,
-                            uploadMbps = if (phase == SpeedTestPhase.UPLOAD && liveMbps > 0) liveMbps else current.uploadMbps,
-                            pingMs = ping ?: current.pingMs,
-                            jitterMs = jitter ?: current.jitterMs,
-                            packetLossPercent = loss ?: current.packetLossPercent,
-                            endpointLabel = endpointLabel,
-                            statusMessage = phase.label,
-                            errorMessage = null
-                        )
-                    }
-                    if (phase == SpeedTestPhase.DOWNLOAD || phase == SpeedTestPhase.UPLOAD) {
-                        val lastPoint = _throughputHistory.value.lastOrNull()
-                        val point = ThroughputPoint(
-                            downloadMbps = if (phase == SpeedTestPhase.DOWNLOAD) liveMbps else (lastPoint?.downloadMbps ?: 0.0),
-                            uploadMbps = if (phase == SpeedTestPhase.UPLOAD) liveMbps else (lastPoint?.uploadMbps ?: 0.0)
-                        )
-                        _throughputHistory.update { (it + point).takeLast(32) }
-                    }
-                }
-
-                result.onSuccess { summary ->
-                    val snap = repository.captureNetworkSnapshot()
-                    val now = System.currentTimeMillis()
-                    liveController.recordManualSpeedSuccess(summary, snap, now)
-                    _speedTestState.value = SpeedTestUiState(
-                        phase = SpeedTestPhase.COMPLETED,
-                        progress = 1f,
-                        currentLiveMbps = summary.downloadMbps ?: summary.uploadMbps ?: 0.0,
-                        downloadMbps = summary.downloadMbps,
-                        uploadMbps = summary.uploadMbps,
-                        pingMs = summary.pingMs,
-                        jitterMs = summary.jitterMs,
-                        packetLossPercent = summary.packetLossPercent,
-                        endpointLabel = summary.endpointLabel,
-                        statusMessage = "Measurement appended locally",
-                        lastCompletedMillis = now
+            runCatching {
+                repository.insertRoomDiagnostic(
+                    HanDiagnosticsRepository.createDiagnosticEntity(
+                        snapshot = currentLive.network,
+                        diagnosticSummary = "Saved live observation (${targetPlace?.name ?: "Unassigned"})",
+                        timestampMillis = currentLive.capturedAtMillis
                     )
-                    if (summary.downloadMbps != null || summary.uploadMbps != null) {
-                        _throughputHistory.update {
-                            (it + ThroughputPoint(summary.downloadMbps ?: 0.0, summary.uploadMbps ?: 0.0, now)).takeLast(32)
-                        }
-                    }
-
-                    // Strictly append-only measurement record (never overwrites prior measurements!)
-                    val record = repository.buildMeasurementRecord(
-                        place = targetPlace,
-                        captureMode = captureMode,
-                        snapshot = snap,
-                        speedSummary = summary,
-                        capturedAtMillis = now
-                    )
-                    repository.appendMeasurement(record)
-                    if (targetPlace != null) {
-                        postSnackbar("Appended new measurement for ${targetPlace.name}")
-                    } else {
-                        postSnackbar("Speed test completed and saved locally")
-                    }
-                }.onFailure { err ->
-                    val userError = err.toHanError("speed test").toUserVisibleError()
-                    val snap = repository.captureNetworkSnapshot()
-                    liveController.recordManualSpeedFailure(userError.explanation, snap, System.currentTimeMillis())
-                    _speedTestState.update {
-                        it.copy(
-                            phase = SpeedTestPhase.ERROR,
-                            progress = 0f,
-                            errorMessage = userError.explanation,
-                            userError = userError
-                        )
-                    }
-                    postSnackbar(userError.title)
-                }
-            } catch (_: CancellationException) {
-                _speedTestState.update {
-                    it.copy(
-                        phase = SpeedTestPhase.CANCELLED,
-                        progress = 0f,
-                        statusMessage = "Speed test cancelled",
-                        errorMessage = null,
-                        userError = null
-                    )
-                }
-                postSnackbar("Speed test cancelled")
+                )
             }
+            feedbackManager.showSuccess("Result saved")
         }
     }
 
-    fun cancelSpeedTest() {
-        if (_speedTestState.value.phase.isActive) {
-            speedTestJob?.cancel()
-        }
-    }
-
-    /**
-     * Spec Section 11.1: Save the place first, then capture or run the selected measurement mode.
-     * If a speed test later fails, the newly created place is safely kept.
-     */
     fun createPlaceAndCapture(
         name: String,
         building: String,
@@ -581,7 +946,7 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
             )
             when (captureMode) {
                 CaptureMode.COMPLETE_TEST, CaptureMode.INTERNET_ONLY -> {
-                    postSnackbar("Created \"${savedPlace.name}\" — running speed test…")
+                    feedbackManager.showSuccess("Place saved")
                     startSpeedTest(targetPlace = savedPlace, captureMode = captureMode)
                 }
                 CaptureMode.LIVE_SNAPSHOT, CaptureMode.WIFI_ONLY, CaptureMode.CELLULAR_ONLY -> {
@@ -593,7 +958,15 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
                         snapshot = snap
                     )
                     repository.appendMeasurement(record)
-                    postSnackbar("Saved \"${savedPlace.name}\" with current snapshot")
+                    runCatching {
+                        repository.insertRoomDiagnostic(
+                            HanDiagnosticsRepository.createDiagnosticEntity(
+                                snapshot = snap,
+                                diagnosticSummary = "${captureMode.label} saved for ${savedPlace.name}"
+                            )
+                        )
+                    }
+                    feedbackManager.showSuccess("Place saved")
                 }
             }
         }
@@ -619,13 +992,10 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
                     notes = notes.trim().takeIf { it.isNotEmpty() }
                 )
             )
-            postSnackbar("Updated \"$cleanName\"")
+            feedbackManager.showSuccess("Place updated")
         }
     }
 
-    /**
-     * Spec Section 11.2: Retest ALWAYS appends a new measurement and never overwrites earlier ones.
-     */
     fun retestPlace(place: SignalPlace, captureMode: CaptureMode) {
         when (captureMode) {
             CaptureMode.COMPLETE_TEST, CaptureMode.INTERNET_ONLY -> {
@@ -641,7 +1011,15 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
                         snapshot = snap
                     )
                     repository.appendMeasurement(record)
-                    postSnackbar("Appended new ${captureMode.label} for ${place.name}")
+                    runCatching {
+                        repository.insertRoomDiagnostic(
+                            HanDiagnosticsRepository.createDiagnosticEntity(
+                                snapshot = snap,
+                                diagnosticSummary = "Retest (${captureMode.label}) for ${place.name}"
+                            )
+                        )
+                    }
+                    feedbackManager.showSuccess("Record saved")
                 }
             }
         }
@@ -658,7 +1036,15 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
                 explicitStability = _diagnosticsSuite.value.stability
             )
             repository.appendMeasurement(record)
-            postSnackbar("Saved ${captureMode.label} to local history")
+            runCatching {
+                repository.insertRoomDiagnostic(
+                    HanDiagnosticsRepository.createDiagnosticEntity(
+                        snapshot = snap,
+                        diagnosticSummary = "${captureMode.label} snapshot saved locally"
+                    )
+                )
+            }
+            feedbackManager.showSuccess("Record saved")
         }
     }
 
@@ -666,14 +1052,35 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.deletePlace(place.id, deleteMeasurements)
             _selectedCompareIds.update { it - place.id }
-            postSnackbar("Deleted ${place.name}")
+            feedbackManager.showInfo("Place deleted")
         }
     }
 
-    fun deleteMeasurement(id: String) {
+    fun deleteRoomDiagnostic(id: Long) {
         viewModelScope.launch {
-            repository.deleteMeasurement(id)
-            postSnackbar("Removed measurement")
+            repository.deleteRoomDiagnostic(id)
+            feedbackManager.showInfo("Record deleted")
+        }
+    }
+
+    fun deleteRoomSpeedTest(id: Long) {
+        viewModelScope.launch {
+            repository.deleteRoomSpeedTest(id)
+            feedbackManager.showInfo("Record deleted")
+        }
+    }
+
+    fun deleteRoomNetworkEvent(id: Long) {
+        viewModelScope.launch {
+            repository.deleteRoomNetworkEvent(id)
+            feedbackManager.showInfo("Record deleted")
+        }
+    }
+
+    fun deleteAllRoomHistory() {
+        viewModelScope.launch {
+            repository.deleteAllRoomHistory()
+            feedbackManager.showInfo("History cleared")
         }
     }
 
@@ -681,14 +1088,14 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.deleteAllPlaces(deleteMeasurements)
             _selectedCompareIds.value = emptySet()
-            postSnackbar("Deleted all saved places")
+            feedbackManager.showInfo("Places cleared")
         }
     }
 
     fun deleteAllMeasurements() {
         viewModelScope.launch {
             repository.deleteAllMeasurements()
-            postSnackbar("Cleared measurement history")
+            feedbackManager.showInfo("History cleared")
         }
     }
 
@@ -696,10 +1103,10 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.deleteAllLocalData()
             _selectedCompareIds.value = emptySet()
-            _throughputHistory.value = emptyList()
             _speedTestState.value = SpeedTestUiState()
+            _optimizationState.value = NetworkOptimizationState()
             liveController.clearLivePoints()
-            postSnackbar("Deleted all local HAN data")
+            feedbackManager.showInfo("History cleared")
         }
     }
 
@@ -707,6 +1114,7 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
         if (_diagnosticsSuite.value.isRunning) return
         diagnosticsJob?.cancel()
         diagnosticsJob = viewModelScope.launch {
+            feedbackManager.showLoading("Running diagnostics…")
             _diagnosticsSuite.update { it.copy(isRunning = true) }
             liveController.refreshNow()
             val snap = snapshot.value
@@ -715,26 +1123,69 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
                 pingHost = settings.value.defaultPingHost
             )
             _diagnosticsSuite.value = result
-            liveController.recordDiagnosticsCompleted(System.currentTimeMillis())
+            val now = System.currentTimeMillis()
+            liveController.recordDiagnosticsCompleted(now)
+
+            // Persist diagnostic suite summary in Room Database
+            val passCount = result.checks.count { it.status == DiagnosticCheckStatus.PASS }
+            val warnCount = result.checks.count { it.status == DiagnosticCheckStatus.WARNING }
+            val failCount = result.checks.count { it.status == DiagnosticCheckStatus.FAIL }
+            val summaryText = "Diagnostic suite: $passCount passed, $warnCount warning(s), $failCount failed (Stability: ${result.stability.label})."
+            runCatching {
+                repository.insertRoomDiagnostic(
+                    HanDiagnosticsRepository.createDiagnosticEntity(
+                        snapshot = snap,
+                        diagnosticSummary = summaryText,
+                        timestampMillis = now
+                    )
+                )
+                repository.insertRoomNetworkEvent(
+                    NetworkEventEntity(
+                        timestamp = now,
+                        eventType = HanDiagnosticsRepository.EVENT_DIAGNOSTIC_RUN,
+                        previousNetworkType = null,
+                        currentNetworkType = HanDiagnosticsRepository.normalizeNetworkType(snap.transport),
+                        description = summaryText
+                    )
+                )
+            }
+            if (failCount > 0 || warnCount > 0) {
+                feedbackManager.showWarning("Issue detected")
+            } else {
+                feedbackManager.showSuccess("No issues found")
+            }
         }
     }
 
     fun runPingDiagnostics(host: String) {
         val target = host.trim().ifBlank { settings.value.defaultPingHost }
         viewModelScope.launch {
+            feedbackManager.showLoading("Running diagnostics…")
             _pingState.value = PingDiagnosticsState(host = target, isRunning = true)
             val finalState = repository.runPing(target) { _, samplesSoFar ->
                 _pingState.update { it.copy(samples = samplesSoFar) }
             }
             _pingState.value = finalState
+            if (finalState.errorMessage == null && finalState.samples.any { it.rttMs != null }) {
+                feedbackManager.showSuccess("Diagnostics completed")
+            } else {
+                feedbackManager.showWarning("Issue detected")
+            }
         }
     }
 
     fun runDnsDiagnostics(hostname: String) {
         val target = hostname.trim().ifBlank { "dns.google" }
         viewModelScope.launch {
+            feedbackManager.showLoading("Running diagnostics…")
             _dnsState.value = DnsDiagnosticsState(hostname = target, isRunning = true)
-            _dnsState.value = repository.runDnsLookup(target)
+            val result = repository.runDnsLookup(target)
+            _dnsState.value = result
+            if (result.resolvedAddresses.isNotEmpty()) {
+                feedbackManager.showSuccess("Diagnostics completed")
+            } else {
+                feedbackManager.showWarning("Issue detected")
+            }
         }
     }
 
@@ -743,27 +1194,41 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
     fun selectCategory(category: PlaceCategory?) { _selectedCategory.value = category }
     fun selectCompareTransport(transport: NetworkTransport?) { _compareTransportFilter.value = transport }
     fun selectCompareDateRange(range: DateRangeFilter) { _compareDateRange.value = range }
+
     fun updateHistorySearch(query: String) { _historySearchQuery.value = query }
-    fun selectHistoryTransport(transport: NetworkTransport?) { _historyTransportFilter.value = transport }
     fun selectHistoryDateRange(range: DateRangeFilter) { _historyDateRange.value = range }
-    fun selectHistoryCaptureMode(mode: CaptureMode?) { _historyCaptureModeFilter.value = mode }
-    fun selectHistoryPlace(placeId: String?) { _historyPlaceFilter.value = placeId }
-    fun selectHistorySort(sort: HistorySortOption) { _historySortOption.value = sort }
+    fun setCustomHistoryDateRange(startMillis: Long?, endMillis: Long?) {
+        _customDateStartMillis.value = startMillis
+        _customDateEndMillis.value = endMillis
+        _historyDateRange.value = DateRangeFilter.CUSTOM
+    }
+    fun selectHistoryCategory(category: HistoryCategoryFilter) { _historyCategoryFilter.value = category }
 
     fun toggleCompareSelection(placeId: String) {
+        var reachedLimit = false
+        var readyForCompare = false
         _selectedCompareIds.update { current ->
             if (placeId in current) {
                 current - placeId
             } else if (current.size < 8) {
-                current + placeId
+                val updated = current + placeId
+                if (updated.size >= 2) readyForCompare = true
+                updated
             } else {
-                postSnackbar("Compare up to 8 places at a time")
+                reachedLimit = true
                 current
             }
         }
+        if (reachedLimit) {
+            feedbackManager.showWarning("Max 8 places")
+        } else if (readyForCompare) {
+            feedbackManager.showInfo("Comparison ready")
+        }
     }
 
-    // Export / Import
+    // Offline Export / Import
+    suspend fun buildRoomJsonExport(): String = repository.buildRoomJsonExport()
+    suspend fun buildRoomCsvExport(): String = repository.buildRoomCsvExport()
     suspend fun buildJsonExport(): String = repository.buildJsonExport()
     fun buildCsvExport(): String = repository.buildCsvExport()
     suspend fun buildPlaceJsonExport(placeId: String): String = repository.buildPlaceJsonExport(placeId)
@@ -772,11 +1237,10 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
     fun importJsonString(rawJson: String, replaceExisting: Boolean) {
         viewModelScope.launch {
             val res = repository.importJson(rawJson, replaceExisting)
-            res.onSuccess { summary ->
-                val skippedText = if (summary.skippedRecords > 0) " (${summary.skippedRecords} skipped)" else ""
-                postSnackbar("${summary.modeLabel}: ${summary.importedPlaces} places, ${summary.importedMeasurements} measurements$skippedText")
-            }.onFailure { err ->
-                postSnackbar("Import failed: ${err.message ?: "Invalid JSON file"}")
+            res.onSuccess {
+                feedbackManager.showSuccess("Import completed")
+            }.onFailure {
+                feedbackManager.showError("Invalid file")
             }
         }
     }
@@ -785,10 +1249,17 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
     fun toggleQuickTheme(isCurrentlyDark: Boolean) {
         viewModelScope.launch {
             repository.setThemeMode(if (isCurrentlyDark) ThemeMode.LIGHT else ThemeMode.DARK)
+            feedbackManager.showInfo("Theme updated")
         }
     }
 
-    fun setThemeMode(mode: ThemeMode) { viewModelScope.launch { repository.setThemeMode(mode) } }
+    fun setThemeMode(mode: ThemeMode) {
+        viewModelScope.launch {
+            repository.setThemeMode(mode)
+            feedbackManager.showInfo("Theme updated")
+        }
+    }
+
     fun setRefreshIntervalSec(seconds: Int) {
         viewModelScope.launch {
             repository.setRefreshIntervalSec(seconds)
@@ -797,29 +1268,62 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
                 repository.updateMonitoringConfig(updated)
                 liveController.updateConfig(updated)
             }
+            feedbackManager.showInfo("Preference updated")
         }
     }
-    fun setSpeedUnit(unit: SpeedUnit) { viewModelScope.launch { repository.setSpeedUnit(unit) } }
-    fun setShowUnavailableMetrics(show: Boolean) { viewModelScope.launch { repository.setShowUnavailableMetrics(show) } }
-    fun setConfirmBeforeDelete(confirm: Boolean) { viewModelScope.launch { repository.setConfirmBeforeDelete(confirm) } }
-    fun setAllowOptionalGpsCapture(allow: Boolean) { viewModelScope.launch { repository.setAllowOptionalGpsCapture(allow) } }
+
+    fun setSpeedUnit(unit: SpeedUnit) {
+        viewModelScope.launch {
+            repository.setSpeedUnit(unit)
+            feedbackManager.showInfo("Preference updated")
+        }
+    }
+
+    fun setShowUnavailableMetrics(show: Boolean) {
+        viewModelScope.launch {
+            repository.setShowUnavailableMetrics(show)
+            feedbackManager.showInfo("Preference updated")
+        }
+    }
+
+    fun setConfirmBeforeDelete(confirm: Boolean) {
+        viewModelScope.launch {
+            repository.setConfirmBeforeDelete(confirm)
+            feedbackManager.showInfo("Preference updated")
+        }
+    }
+
+    fun setAllowOptionalGpsCapture(allow: Boolean) {
+        viewModelScope.launch {
+            repository.setAllowOptionalGpsCapture(allow)
+            feedbackManager.showInfo("Preference updated")
+        }
+    }
+
     fun setDefaultPingHost(host: String) {
         viewModelScope.launch {
             repository.setDefaultPingHost(host)
-            postSnackbar("Saved default ping host")
+            feedbackManager.showSuccess("Settings saved")
         }
     }
+
     fun dismissOnboarding() { viewModelScope.launch { repository.dismissOnboarding() } }
+
     fun resetSettings() {
         viewModelScope.launch {
             repository.resetSettings()
             liveController.updateConfig(MonitoringConfig())
-            postSnackbar("Settings reset to defaults")
+            feedbackManager.showInfo("Settings reset")
         }
     }
+
     fun dismissRecoveryWarning() = repository.dismissRecoveryWarning()
 
-    fun postUserMessage(message: String) = postSnackbar(message)
-    fun consumeSnackbar() { _snackbarMessage.value = null }
-    private fun postSnackbar(message: String) { _snackbarMessage.value = message }
+    fun showFeedback(message: String, type: FeedbackType = FeedbackType.INFO) {
+        feedbackManager.show(message, type)
+    }
+
+    fun dismissFeedback(id: Long? = null) {
+        feedbackManager.dismiss(id)
+    }
 }

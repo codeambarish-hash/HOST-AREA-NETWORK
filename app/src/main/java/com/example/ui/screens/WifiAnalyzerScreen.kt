@@ -8,7 +8,6 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,47 +41,70 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.telemetry.LiveMeasurementPoint
 import com.example.data.telemetry.NetworkSnapshot
+import com.example.data.telemetry.SignalFluctuationSeries
 import com.example.data.telemetry.classifyWifiRssi
 import com.example.data.telemetry.rssiToProgress
+import com.example.ui.components.FeedbackType
 import com.example.ui.components.HanCard
+import com.example.ui.components.HanCompanyFooter
 import com.example.ui.components.KeyValueMetricRow
 import com.example.ui.components.MetricStatusChip
+import com.example.ui.components.SignalFluctuation10MinChart
 import com.example.ui.components.SignalProgressBar
 import com.example.ui.components.StatusPillBadge
 import com.example.ui.components.formatTimestamp
 import com.example.ui.components.qualityForegroundColor
 import com.example.ui.theme.HanMonoStyles
+import kotlinx.coroutines.delay
 
 @Composable
 fun WifiAnalyzerScreen(
     snapshot: NetworkSnapshot,
-    signalHistoryDbm: List<Int>,
+    signalHistory10Min: List<LiveMeasurementPoint>,
     showUnavailableMetrics: Boolean,
     onRefresh: () -> Unit,
     onSaveSnapshot: () -> Unit,
     onRunCompleteTest: () -> Unit,
+    onShowFeedback: (String, FeedbackType) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val wifiQuality = classifyWifiRssi(snapshot.wifiRssiDbm)
+    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(2000L)
+            nowMillis = System.currentTimeMillis()
+        }
+    }
+    val effectiveNowMillis = maxOf(
+        nowMillis,
+        signalHistory10Min.lastOrNull()?.timestampMillis ?: nowMillis
+    )
     val locationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
-    ) {
-        onRefresh()
+    ) { grants ->
+        val granted = grants.values.any { it }
+        if (granted) {
+            onShowFeedback("Signal refreshed", FeedbackType.SUCCESS)
+            onRefresh()
+        } else {
+            onShowFeedback("Permission required", FeedbackType.WARNING)
+        }
     }
 
     Box(
@@ -326,16 +348,18 @@ fun WifiAnalyzerScreen(
                 }
             }
 
-            if (signalHistoryDbm.size >= 2) {
-                item {
-                    HanCard {
-                        Text(
-                            text = "RSSI Stability Timeline (${signalHistoryDbm.size} samples)",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        RssiTimelineChart(samples = signalHistoryDbm)
-                    }
+            item {
+                HanCard(modifier = Modifier.testTag("wifi_10m_fluctuation_card")) {
+                    Text(
+                        text = "Wi-Fi Signal Fluctuation (Last 10 Minutes)",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    SignalFluctuation10MinChart(
+                        points = signalHistory10Min,
+                        nowMillis = effectiveNowMillis,
+                        lockedSeries = SignalFluctuationSeries.WIFI
+                    )
                 }
             }
 
@@ -404,35 +428,10 @@ fun WifiAnalyzerScreen(
                     }
                 }
             }
-        }
-    }
-}
 
-@Composable
-private fun RssiTimelineChart(samples: List<Int>) {
-    val lineColor = MaterialTheme.colorScheme.secondary
-    val gridColor = MaterialTheme.colorScheme.outlineVariant
-    Canvas(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(92.dp)
-    ) {
-        val dash = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f)
-        drawLine(gridColor, Offset(0f, size.height * 0.25f), Offset(size.width, size.height * 0.25f), 2f, pathEffect = dash)
-        drawLine(gridColor, Offset(0f, size.height * 0.75f), Offset(size.width, size.height * 0.75f), 2f, pathEffect = dash)
-
-        val stepX = size.width / (samples.size - 1).coerceAtLeast(1)
-        val path = Path()
-        samples.forEachIndexed { idx, dbm ->
-            val x = idx * stepX
-            val normalized = rssiToProgress(dbm, -100, -35)
-            val y = size.height - (normalized * size.height * 0.85f) - size.height * 0.08f
-            if (idx == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            item {
+                HanCompanyFooter()
+            }
         }
-        drawPath(
-            path = path,
-            color = lineColor,
-            style = Stroke(width = 5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        )
     }
 }

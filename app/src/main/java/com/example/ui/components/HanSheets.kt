@@ -346,7 +346,7 @@ fun PlaceDetailBottomSheet(
     onEdit: (SignalPlace) -> Unit,
     onDelete: (SignalPlace, Boolean) -> Unit,
     onBuildPlaceJsonExport: suspend (String) -> String = { "" },
-    onShowMessage: (String) -> Unit = {}
+    onShowFeedback: (String, FeedbackType) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -367,11 +367,11 @@ fun PlaceDetailBottomSheet(
                         context.contentResolver.openOutputStream(uri)?.use { out ->
                             out.write(json.toByteArray(Charsets.UTF_8))
                             out.flush()
-                        } ?: error("Unable to open export file")
+                        } ?: error("Export failed")
                     }
                 }
-                if (res.isSuccess) onShowMessage("Exported report for ${place.name}")
-                else onShowMessage("Place export failed: ${res.exceptionOrNull()?.message}")
+                if (res.isSuccess) onShowFeedback("Export completed", FeedbackType.SUCCESS)
+                else onShowFeedback("Export failed", FeedbackType.ERROR)
             }
         }
     }

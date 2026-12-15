@@ -188,3 +188,76 @@ object ActiveMonitoringSafeguards {
         return null
     }
 }
+
+enum class SignalFluctuationSeries(val label: String) {
+    ALL("All"),
+    WIFI("Wi-Fi"),
+    CELLULAR("Cellular")
+}
+
+data class SignalFluctuationSummary(
+    val sampleCount: Int = 0,
+    val latestDbm: Int? = null,
+    val minDbm: Int? = null,
+    val maxDbm: Int? = null,
+    val avgDbm: Double? = null,
+    val fluctuationSwingDb: Int? = null
+) {
+    val stabilityLabel: String
+        get() = when {
+            fluctuationSwingDb == null -> "Collecting"
+            fluctuationSwingDb <= 4 -> "Steady (Δ${fluctuationSwingDb} dB)"
+            fluctuationSwingDb <= 10 -> "Moderate (Δ${fluctuationSwingDb} dB)"
+            else -> "Fluctuating (Δ${fluctuationSwingDb} dB)"
+        }
+}
+
+/**
+ * Pure helper for filtering and summarizing real signal fluctuation observations
+ * over a rolling 10-minute time window without fabricating missing samples.
+ */
+object SignalFluctuationAnalytics {
+    const val TEN_MINUTES_MILLIS: Long = 10L * 60L * 1000L
+
+    fun filterLastTenMinutes(
+        points: List<LiveMeasurementPoint>,
+        nowMillis: Long = System.currentTimeMillis()
+    ): List<LiveMeasurementPoint> {
+        val cutoff = nowMillis - TEN_MINUTES_MILLIS
+        return points
+            .asSequence()
+            .filter { pt ->
+                pt.timestampMillis in cutoff..nowMillis &&
+                    (pt.wifiRssiDbm != null || pt.cellularSignalDbm != null || pt.source == LivePointSource.FAILED_ATTEMPT)
+            }
+            .sortedBy { it.timestampMillis }
+            .toList()
+    }
+
+    fun summarize(
+        points: List<LiveMeasurementPoint>,
+        series: SignalFluctuationSeries,
+        nowMillis: Long = System.currentTimeMillis()
+    ): SignalFluctuationSummary {
+        val windowed = filterLastTenMinutes(points, nowMillis)
+        val values = windowed.mapNotNull { pt ->
+            if (pt.source == LivePointSource.FAILED_ATTEMPT) null
+            else when (series) {
+                SignalFluctuationSeries.WIFI -> pt.wifiRssiDbm
+                SignalFluctuationSeries.CELLULAR -> pt.cellularSignalDbm
+                SignalFluctuationSeries.ALL -> pt.wifiRssiDbm ?: pt.cellularSignalDbm
+            }
+        }
+        if (values.isEmpty()) return SignalFluctuationSummary()
+        val minVal = values.min()
+        val maxVal = values.max()
+        return SignalFluctuationSummary(
+            sampleCount = values.size,
+            latestDbm = values.last(),
+            minDbm = minVal,
+            maxDbm = maxVal,
+            avgDbm = values.average(),
+            fluctuationSwingDb = maxVal - minVal
+        )
+    }
+}

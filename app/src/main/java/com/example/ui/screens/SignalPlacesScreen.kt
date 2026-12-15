@@ -65,6 +65,7 @@ import com.example.data.telemetry.classifyRsrpDbm
 import com.example.data.telemetry.classifyWifiRssi
 import com.example.data.telemetry.rssiToProgress
 import com.example.ui.components.HanCard
+import com.example.ui.components.HanCompanyFooter
 import com.example.ui.components.HanMetricTile
 import com.example.ui.components.SignalProgressBar
 import com.example.ui.components.StatusPillBadge
@@ -295,6 +296,10 @@ fun SignalPlacesScreen(
                     )
                 }
             }
+
+            item {
+                HanCompanyFooter()
+            }
         }
     }
 
@@ -387,7 +392,7 @@ private fun LocationComparisonPanel(
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            DateRangeFilter.entries.forEach { range ->
+            DateRangeFilter.entries.filter { it != DateRangeFilter.CUSTOM }.forEach { range ->
                 FilterChip(
                     selected = dateRange == range,
                     onClick = { onSelectDateRange(range) },

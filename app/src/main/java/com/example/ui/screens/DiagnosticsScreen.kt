@@ -50,6 +50,7 @@ import com.example.data.telemetry.NetworkSnapshot
 import com.example.data.telemetry.PingDiagnosticsState
 import com.example.ui.components.DiagnosticStatusBadge
 import com.example.ui.components.HanCard
+import com.example.ui.components.HanCompanyFooter
 import com.example.ui.components.HanMetricTile
 import com.example.ui.components.KeyValueMetricRow
 import com.example.ui.components.formatTimestamp
@@ -436,6 +437,10 @@ fun DiagnosticsScreen(
                         if (snapshot.isValidated) "Verified" else if (snapshot.isOnline) "Unverified" else "Offline"
                     )
                 }
+            }
+
+            item {
+                HanCompanyFooter()
             }
         }
     }

@@ -37,6 +37,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -45,33 +50,58 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.telemetry.CellularRadioState
+import com.example.data.telemetry.LiveMeasurementPoint
 import com.example.data.telemetry.NetworkSnapshot
+import com.example.data.telemetry.SignalFluctuationSeries
 import com.example.data.telemetry.rssiToProgress
+import com.example.ui.components.FeedbackType
 import com.example.ui.components.HanCard
+import com.example.ui.components.HanCompanyFooter
 import com.example.ui.components.KeyValueMetricRow
 import com.example.ui.components.MetricStatusChip
+import com.example.ui.components.SignalFluctuation10MinChart
 import com.example.ui.components.SignalProgressBar
 import com.example.ui.components.StatusPillBadge
 import com.example.ui.components.formatTimestamp
 import com.example.ui.components.qualityForegroundColor
 import com.example.ui.theme.HanMonoStyles
+import kotlinx.coroutines.delay
 
 @Composable
 fun MobileSignalScreen(
     snapshot: NetworkSnapshot,
+    signalHistory10Min: List<LiveMeasurementPoint>,
     showUnavailableMetrics: Boolean,
     onRefresh: () -> Unit,
     onSaveSnapshot: () -> Unit,
+    onShowFeedback: (String, FeedbackType) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val mobileQuality = snapshot.cellularQuality
     val unavailable = stringResource(R.string.unavailable_on_device)
+    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(2000L)
+            nowMillis = System.currentTimeMillis()
+        }
+    }
+    val effectiveNowMillis = maxOf(
+        nowMillis,
+        signalHistory10Min.lastOrNull()?.timestampMillis ?: nowMillis
+    )
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
-    ) {
-        onRefresh()
+    ) { grants ->
+        val granted = grants.values.any { it }
+        if (granted) {
+            onShowFeedback("Signal refreshed", FeedbackType.SUCCESS)
+            onRefresh()
+        } else {
+            onShowFeedback("Permission required", FeedbackType.WARNING)
+        }
     }
 
     Box(
@@ -287,6 +317,22 @@ fun MobileSignalScreen(
                 }
             }
 
+            // 10-Minute Cellular Signal Fluctuation Graph
+            item {
+                HanCard(modifier = Modifier.testTag("mobile_10m_fluctuation_card")) {
+                    Text(
+                        text = "Cellular Signal Fluctuation (Last 10 Minutes)",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    SignalFluctuation10MinChart(
+                        points = signalHistory10Min,
+                        nowMillis = effectiveNowMillis,
+                        lockedSeries = SignalFluctuationSeries.CELLULAR
+                    )
+                }
+            }
+
             // Separated Technology-Specific Metrics: 4G LTE vs 5G NR (Spec Section 5.5 & 8.3)
             item {
                 val lteRows = listOf(
@@ -325,6 +371,10 @@ fun MobileSignalScreen(
                         }
                     }
                 }
+            }
+
+            item {
+                HanCompanyFooter()
             }
         }
     }

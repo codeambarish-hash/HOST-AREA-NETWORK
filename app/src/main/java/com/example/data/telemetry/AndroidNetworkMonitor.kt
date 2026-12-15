@@ -2,15 +2,18 @@ package com.example.data.telemetry
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.location.LocationManager
 import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.wifi.ScanResult
+import android.net.wifi.SupplicantState
 import android.net.wifi.WifiInfo
 import android.net.wifi.WifiManager
 import android.os.BatteryManager
@@ -23,6 +26,7 @@ import android.telephony.CellInfoNr
 import android.telephony.CellSignalStrength
 import android.telephony.CellSignalStrengthLte
 import android.telephony.CellSignalStrengthNr
+import android.telephony.ServiceState
 import android.telephony.SignalStrength
 import android.telephony.SubscriptionManager
 import android.telephony.TelephonyCallback
@@ -86,6 +90,40 @@ class AndroidNetworkMonitor(private val context: Context) {
         Settings.Global.getInt(context.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) != 0
     }.getOrDefault(false)
 
+    fun isWifiEnabled(): Boolean = runCatching {
+        wifiManager?.isWifiEnabled == true
+    }.getOrDefault(false)
+
+    fun isLocationServicesEnabled(): Boolean = runCatching {
+        val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+            ?: return@runCatching false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            lm.isLocationEnabled
+        } else {
+            @Suppress("DEPRECATION")
+            lm.isProviderEnabled(LocationManager.GPS_PROVIDER) ||
+                lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
+        }
+    }.getOrDefault(false)
+
+    @SuppressLint("MissingPermission")
+    fun isMobileDataEnabled(): Boolean? {
+        if (!hasTelephonyHardware()) return null
+        val tm = telephonyManager ?: return null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val direct = runCatching { tm.isDataEnabled }.getOrNull()
+            if (direct != null) return direct
+        }
+        return runCatching {
+            val raw = Settings.Global.getInt(context.contentResolver, "mobile_data", -1)
+            when (raw) {
+                1 -> true
+                0 -> false
+                else -> null
+            }
+        }.getOrNull()
+    }
+
     /**
      * Reads current device battery percentage (1..100) without requiring extra permissions.
      */
@@ -130,6 +168,26 @@ class AndroidNetworkMonitor(private val context: Context) {
             true
         }.getOrDefault(false)
 
+        val systemStateReceiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                trySend(Unit)
+            }
+        }
+        val stateFilter = IntentFilter().apply {
+            addAction(Intent.ACTION_AIRPLANE_MODE_CHANGED)
+            addAction(WifiManager.WIFI_STATE_CHANGED_ACTION)
+            addAction(LocationManager.PROVIDERS_CHANGED_ACTION)
+        }
+        val registeredReceiver = runCatching {
+            ContextCompat.registerReceiver(
+                context,
+                systemStateReceiver,
+                stateFilter,
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+            true
+        }.getOrDefault(false)
+
         var telephonyExecutor: java.util.concurrent.ExecutorService? = null
         var registeredTelephonyCallback: Any? = null
         val tm = telephonyManager
@@ -137,12 +195,17 @@ class AndroidNetworkMonitor(private val context: Context) {
             val exec = Executors.newSingleThreadExecutor()
             val cb = object : TelephonyCallback(),
                 TelephonyCallback.SignalStrengthsListener,
-                TelephonyCallback.DisplayInfoListener {
+                TelephonyCallback.DisplayInfoListener,
+                TelephonyCallback.ServiceStateListener {
                 override fun onSignalStrengthsChanged(signalStrength: SignalStrength) {
                     trySend(Unit)
                 }
 
                 override fun onDisplayInfoChanged(telephonyDisplayInfo: TelephonyDisplayInfo) {
+                    trySend(Unit)
+                }
+
+                override fun onServiceStateChanged(serviceState: ServiceState) {
                     trySend(Unit)
                 }
             }
@@ -161,6 +224,9 @@ class AndroidNetworkMonitor(private val context: Context) {
         awaitClose {
             if (registeredNet) {
                 runCatching { connectivityManager.unregisterNetworkCallback(networkCallback) }
+            }
+            if (registeredReceiver) {
+                runCatching { context.unregisterReceiver(systemStateReceiver) }
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && tm != null && registeredTelephonyCallback is TelephonyCallback) {
                 runCatching { tm.unregisterTelephonyCallback(registeredTelephonyCallback) }
@@ -203,7 +269,21 @@ class AndroidNetworkMonitor(private val context: Context) {
         val availabilityNotes = mutableListOf<String>()
 
         // --- Wi-Fi Telemetry ---
+        val airplaneOn = isAirplaneModeOn()
+        val wifiEnabled = isWifiEnabled()
+        val locationServicesEnabled = isLocationServicesEnabled()
+        val mobileDataEnabled = isMobileDataEnabled()
+        val telephonyHardware = hasTelephonyHardware()
+
         val wifiInfo: WifiInfo? = extractWifiInfo(capabilities)
+        val supplicant = runCatching { wifiInfo?.supplicantState }.getOrNull()
+        val wifiReconnecting = !isWifi && wifiEnabled && supplicant in setOf(
+            SupplicantState.ASSOCIATING,
+            SupplicantState.ASSOCIATED,
+            SupplicantState.AUTHENTICATING,
+            SupplicantState.FOUR_WAY_HANDSHAKE,
+            SupplicantState.GROUP_HANDSHAKE
+        )
         val rawSsid = wifiInfo?.ssid?.removeSurrounding("\"")
         val cleanSsid = rawSsid?.takeIf {
             it.isNotBlank() && it != "<unknown ssid>" && it != "0x"
@@ -277,7 +357,8 @@ class AndroidNetworkMonitor(private val context: Context) {
             else -> "Offline"
         }
 
-        val canReadScans = locationGranted && (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || nearbyWifiGranted || locationGranted)
+        val canReadScans = locationGranted && locationServicesEnabled && wifiEnabled &&
+            (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || nearbyWifiGranted || locationGranted)
         val nearbyNetworks = if (canReadScans) readNearbyWifiScans() else emptyList()
         val scanTime = if (nearbyNetworks.isNotEmpty()) System.currentTimeMillis() else null
 
@@ -329,6 +410,15 @@ class AndroidNetworkMonitor(private val context: Context) {
             hasLocationPermission = locationGranted,
             hasPhoneStatePermission = phoneStateGranted,
             hasNearbyWifiPermission = nearbyWifiGranted,
+            isAirplaneModeOn = airplaneOn,
+            isWifiEnabled = wifiEnabled,
+            isWifiReconnecting = wifiReconnecting,
+            isMobileDataEnabled = mobileDataEnabled,
+            isLocationServicesEnabled = locationServicesEnabled,
+            hasTelephonyHardware = telephonyHardware,
+            isCellularOutOfService = cellularData.isOutOfService,
+            isCellularSearching = cellularData.isSearching,
+            wifiScanAvailable = canReadScans,
             nearbyWifiNetworks = nearbyNetworks,
             scanTimestampMillis = scanTime,
             deviceSummary = deviceSummary,
@@ -352,7 +442,9 @@ class AndroidNetworkMonitor(private val context: Context) {
         val nrSsRsrqDb: Int?,
         val nrSsSinrDb: Int?,
         val asuLevel: Int?,
-        val status: MetricStatus
+        val status: MetricStatus,
+        val isOutOfService: Boolean = false,
+        val isSearching: Boolean = false
     )
 
     @SuppressLint("MissingPermission")
@@ -506,8 +598,17 @@ class AndroidNetworkMonitor(private val context: Context) {
             else -> CellularRadioState.UNAVAILABLE to MetricStatus.UNAVAILABLE
         }
 
+        val serviceState = if (phoneStateGranted || locationGranted) {
+            runCatching { tm.serviceState }.getOrNull()
+        } else null
+        val isOutOfService = serviceState?.state == ServiceState.STATE_OUT_OF_SERVICE ||
+            serviceState?.state == ServiceState.STATE_EMERGENCY_ONLY
+        val isSearching = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && serviceState != null) {
+            runCatching { serviceState.isSearching }.getOrDefault(false)
+        } else false
+
         return CellularCapture(
-            available = isCellularActive || carrier != null || hasAnySignal,
+            available = (isCellularActive || carrier != null || hasAnySignal) && !isOutOfService,
             state = state,
             carrier = carrier,
             simSlot = simSlot,
@@ -521,7 +622,9 @@ class AndroidNetworkMonitor(private val context: Context) {
             nrSsRsrqDb = nrSsRsrq,
             nrSsSinrDb = nrSsSinr,
             asuLevel = asuLevel,
-            status = status
+            status = status,
+            isOutOfService = isOutOfService,
+            isSearching = isSearching
         )
     }
 

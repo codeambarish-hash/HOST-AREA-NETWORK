@@ -14,6 +14,10 @@ import com.example.data.local.SignalPlace
 import com.example.data.local.SpeedUnit
 import com.example.data.local.StabilityLevel
 import com.example.data.local.ThemeMode
+import com.example.data.local.room.HanDiagnosticsRepository
+import com.example.data.local.room.NetworkEventEntity
+import com.example.data.local.room.SignalDiagnosticEntity
+import com.example.data.local.room.SpeedTestEntity
 import com.example.data.telemetry.AndroidLiveTelemetrySource
 import com.example.data.telemetry.AndroidNetworkMonitor
 import com.example.data.telemetry.DiagnosticsEngine
@@ -22,6 +26,8 @@ import com.example.data.telemetry.DnsDiagnosticsState
 import com.example.data.telemetry.LiveNetworkSnapshot
 import com.example.data.telemetry.LiveTelemetrySource
 import com.example.data.telemetry.MonitoringConfig
+import com.example.data.telemetry.NetworkOptimizationState
+import com.example.data.telemetry.NetworkOptimizer
 import com.example.data.telemetry.NetworkSnapshot
 import com.example.data.telemetry.PingDiagnosticsState
 import com.example.data.telemetry.PingProbeSample
@@ -34,15 +40,23 @@ import kotlinx.coroutines.flow.first
 
 class HanRepository(
     private val jsonStore: HanJsonStore,
+    private val diagnosticsRepository: HanDiagnosticsRepository,
     private val preferences: HanPreferencesRepository,
     private val networkMonitor: AndroidNetworkMonitor,
     private val speedTestEngine: SpeedTestEngine,
-    private val diagnosticsEngine: DiagnosticsEngine
+    private val diagnosticsEngine: DiagnosticsEngine,
+    private val networkOptimizer: NetworkOptimizer
 ) {
     val places: Flow<List<SignalPlace>> = jsonStore.placesFlow
     val measurements: Flow<List<MeasurementRecord>> = jsonStore.measurementsFlow
     val recoveryWarning: Flow<String?> = jsonStore.recoveryWarningFlow
     val settings: Flow<HanSettings> = preferences.settingsFlow
+
+    // Local Room Database reactive streams (100% offline-capable)
+    val roomDiagnostics: Flow<List<SignalDiagnosticEntity>> = diagnosticsRepository.allDiagnostics
+    val latestRoomDiagnostic: Flow<SignalDiagnosticEntity?> = diagnosticsRepository.latestDiagnostic
+    val roomSpeedTests: Flow<List<SpeedTestEntity>> = diagnosticsRepository.allSpeedTests
+    val roomNetworkEvents: Flow<List<NetworkEventEntity>> = diagnosticsRepository.allNetworkEvents
 
     suspend fun initializeStore() = jsonStore.initialize()
 
@@ -53,6 +67,31 @@ class HanRepository(
     fun captureNetworkSnapshot(): NetworkSnapshot = networkMonitor.captureSnapshot()
 
     fun observeRadioAndNetworkEvents(): Flow<Unit> = networkMonitor.observeRadioAndNetworkEvents()
+
+    // --- Room Database Operations (append-only inserts, never overwrite old history) ---
+
+    suspend fun insertRoomDiagnostic(entity: SignalDiagnosticEntity): Long =
+        diagnosticsRepository.insertDiagnostic(entity)
+
+    suspend fun insertRoomSpeedTest(entity: SpeedTestEntity): Long =
+        diagnosticsRepository.insertSpeedTest(entity)
+
+    suspend fun insertRoomNetworkEvent(entity: NetworkEventEntity): Long =
+        diagnosticsRepository.insertNetworkEvent(entity)
+
+    suspend fun deleteRoomDiagnostic(id: Long) = diagnosticsRepository.deleteDiagnostic(id)
+
+    suspend fun deleteRoomSpeedTest(id: Long) = diagnosticsRepository.deleteSpeedTest(id)
+
+    suspend fun deleteRoomNetworkEvent(id: Long) = diagnosticsRepository.deleteNetworkEvent(id)
+
+    suspend fun deleteAllRoomHistory() = diagnosticsRepository.deleteAllHistory()
+
+    suspend fun buildRoomJsonExport(): String = diagnosticsRepository.buildRoomJsonExport()
+
+    suspend fun buildRoomCsvExport(): String = diagnosticsRepository.buildRoomCsvExport()
+
+    // --- Places & Local JSON Store Operations ---
 
     suspend fun savePlace(place: SignalPlace): SignalPlace = jsonStore.savePlace(place)
 
@@ -70,9 +109,15 @@ class HanRepository(
     suspend fun deleteAllPlaces(deleteMeasurementsToo: Boolean) =
         jsonStore.deleteAllPlaces(deleteMeasurementsToo)
 
-    suspend fun deleteAllMeasurements() = jsonStore.deleteAllMeasurements()
+    suspend fun deleteAllMeasurements() {
+        jsonStore.deleteAllMeasurements()
+        diagnosticsRepository.deleteAllHistory()
+    }
 
-    suspend fun deleteAllLocalData() = jsonStore.deleteAllLocalData()
+    suspend fun deleteAllLocalData() {
+        jsonStore.deleteAllLocalData()
+        diagnosticsRepository.deleteAllHistory()
+    }
 
     suspend fun buildJsonExport(): String {
         val currentSettings = preferences.settingsFlow.first()
@@ -185,10 +230,6 @@ class HanRepository(
         )
     }
 
-    /**
-     * Spec Section 26.11: Save a live monitoring snapshot to a named place while preserving
-     * the actual captured timestamp, real statuses/sources, and never writing 0 for missing metrics.
-     */
     fun buildLiveSnapshotMeasurementRecord(
         place: SignalPlace?,
         liveSnapshot: LiveNetworkSnapshot
@@ -225,9 +266,9 @@ class HanRepository(
         runPing: Boolean = true,
         runDownload: Boolean = true,
         runUpload: Boolean = true,
-        maxDurationSeconds: Long = 10L,
+        maxDurationSeconds: Long = 16L,
         currentTransportProvider: (() -> NetworkTransport)? = null,
-        onProgress: (SpeedTestPhase, Float, Double, Double?, Double?, Double?, String) -> Unit
+        onProgress: (SpeedTestPhase, Float, Float, Int, String) -> Unit
     ): Result<SpeedTestSummary> = speedTestEngine.runFullTest(
         pingHost = pingHost,
         runPing = runPing,
@@ -236,6 +277,22 @@ class HanRepository(
         maxDurationSeconds = maxDurationSeconds,
         currentTransportProvider = currentTransportProvider,
         onProgress = onProgress
+    )
+
+    suspend fun runSafeOptimization(
+        beforeSnapshot: NetworkSnapshot,
+        refreshSnapshot: suspend () -> NetworkSnapshot,
+        resumeMonitoring: suspend () -> Unit,
+        dnsHostname: String = "dns.google",
+        triggeredAfterAirplaneGuide: Boolean = false,
+        connectivityReturnDetected: Boolean = false
+    ): NetworkOptimizationState = networkOptimizer.runSafeOptimization(
+        beforeSnapshot = beforeSnapshot,
+        refreshSnapshot = refreshSnapshot,
+        resumeMonitoring = resumeMonitoring,
+        dnsHostname = dnsHostname,
+        triggeredAfterAirplaneGuide = triggeredAfterAirplaneGuide,
+        connectivityReturnDetected = connectivityReturnDetected
     )
 
     suspend fun runDiagnosticsSuite(

@@ -56,7 +56,9 @@ import com.example.data.local.HanSettings
 import com.example.data.local.SpeedUnit
 import com.example.data.local.ThemeMode
 import com.example.data.telemetry.MonitoringConfig
+import com.example.ui.components.FeedbackType
 import com.example.ui.components.HanCard
+import com.example.ui.components.HanCompanyFooter
 import com.example.ui.theme.HanThemeExtras
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -82,7 +84,7 @@ fun SettingsScreen(
     onDeleteAllMeasurements: () -> Unit,
     onDeleteAllLocalData: () -> Unit,
     onResetSettings: () -> Unit,
-    onShowMessage: (String) -> Unit,
+    onShowFeedback: (String, FeedbackType) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -108,11 +110,11 @@ fun SettingsScreen(
                         context.contentResolver.openOutputStream(uri)?.use { out ->
                             out.write(json.toByteArray(Charsets.UTF_8))
                             out.flush()
-                        } ?: error("Could not open export destination")
+                        } ?: error("Export failed")
                     }
                 }
-                if (res.isSuccess) onShowMessage("Exported HAN JSON backup locally")
-                else onShowMessage("JSON export failed: ${res.exceptionOrNull()?.message}")
+                if (res.isSuccess) onShowFeedback("Export completed", FeedbackType.SUCCESS)
+                else onShowFeedback("Export failed", FeedbackType.ERROR)
             }
         }
     }
@@ -128,11 +130,11 @@ fun SettingsScreen(
                         context.contentResolver.openOutputStream(uri)?.use { out ->
                             out.write(csv.toByteArray(Charsets.UTF_8))
                             out.flush()
-                        } ?: error("Could not open CSV destination")
+                        } ?: error("Export failed")
                     }
                 }
-                if (res.isSuccess) onShowMessage("Exported HAN CSV report locally")
-                else onShowMessage("CSV export failed: ${res.exceptionOrNull()?.message}")
+                if (res.isSuccess) onShowFeedback("Export completed", FeedbackType.SUCCESS)
+                else onShowFeedback("Export failed", FeedbackType.ERROR)
             }
         }
     }
@@ -146,13 +148,13 @@ fun SettingsScreen(
                     withContext(Dispatchers.IO) {
                         context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use {
                             it.readText()
-                        } ?: error("Could not read file")
+                        } ?: error("Invalid file")
                     }
                 }
                 raw.onSuccess { text ->
                     pendingImportJson = text
-                }.onFailure { err ->
-                    onShowMessage("Could not read JSON file: ${err.message}")
+                }.onFailure {
+                    onShowFeedback("Invalid file", FeedbackType.ERROR)
                 }
             }
         }
@@ -640,6 +642,10 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+            }
+
+            item {
+                HanCompanyFooter()
             }
         }
     }

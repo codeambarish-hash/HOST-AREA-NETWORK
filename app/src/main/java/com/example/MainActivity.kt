@@ -33,7 +33,6 @@ import androidx.compose.material.icons.filled.PinDrop
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SignalCellularAlt
-import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Troubleshoot
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.outlined.Dashboard
@@ -54,8 +53,6 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -83,15 +80,17 @@ import androidx.navigation.compose.rememberNavController
 import com.example.data.local.CaptureMode
 import com.example.data.local.SignalPlace
 import com.example.data.local.ThemeMode
+import com.example.ui.components.FeedbackType
+import com.example.ui.components.HanGlobalFeedbackHost
 import com.example.ui.components.PlaceDetailBottomSheet
 import com.example.ui.components.SaveCurrentMeasurementBottomSheet
 import com.example.ui.components.SaveOrEditPlaceBottomSheet
 import com.example.ui.screens.DiagnosticsScreen
 import com.example.ui.screens.MobileSignalScreen
+import com.example.ui.screens.OptimizeNetworkConfirmationDialog
 import com.example.ui.screens.OverviewScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SignalPlacesScreen
-import com.example.ui.screens.SpeedTestScreen
 import com.example.ui.screens.TestHistoryScreen
 import com.example.ui.screens.WifiAnalyzerScreen
 import com.example.ui.theme.HanTheme
@@ -106,7 +105,6 @@ object HanRoutes {
     const val SETTINGS = "settings"
     const val WIFI = "wifi"
     const val MOBILE = "mobile"
-    const val SPEED_TEST = "speed_test"
 }
 
 private data class NavTab(
@@ -177,9 +175,8 @@ private fun HanAppShell(
     val monitoringState by viewModel.monitoringState.collectAsStateWithLifecycle()
     val liveSnapshot by viewModel.liveSnapshot.collectAsStateWithLifecycle()
     val recentLivePoints by viewModel.recentLivePoints.collectAsStateWithLifecycle()
+    val signalHistory10Min by viewModel.signalHistoryLast10Minutes.collectAsStateWithLifecycle()
     val speedTestState by viewModel.speedTestState.collectAsStateWithLifecycle()
-    val throughputHistory by viewModel.throughputHistory.collectAsStateWithLifecycle()
-    val signalHistory by viewModel.signalHistoryDbm.collectAsStateWithLifecycle()
     val allPlaces by viewModel.allPlaces.collectAsStateWithLifecycle()
     val placeAggregates by viewModel.placeAggregates.collectAsStateWithLifecycle()
     val filteredPlaceAggregates by viewModel.filteredPlaceAggregates.collectAsStateWithLifecycle()
@@ -190,21 +187,26 @@ private fun HanAppShell(
     val compareTransportFilter by viewModel.compareTransportFilter.collectAsStateWithLifecycle()
     val compareDateRange by viewModel.compareDateRange.collectAsStateWithLifecycle()
     val allMeasurements by viewModel.allMeasurements.collectAsStateWithLifecycle()
-    val filteredMeasurements by viewModel.filteredMeasurements.collectAsStateWithLifecycle()
+    val roomDiagnostics by viewModel.roomDiagnostics.collectAsStateWithLifecycle()
+    val roomSpeedTests by viewModel.roomSpeedTests.collectAsStateWithLifecycle()
+    val roomNetworkEvents by viewModel.roomNetworkEvents.collectAsStateWithLifecycle()
+    val filteredRoomDiagnostics by viewModel.filteredRoomDiagnostics.collectAsStateWithLifecycle()
+    val filteredRoomSpeedTests by viewModel.filteredRoomSpeedTests.collectAsStateWithLifecycle()
+    val filteredRoomEvents by viewModel.filteredRoomEvents.collectAsStateWithLifecycle()
     val historySearchQuery by viewModel.historySearchQuery.collectAsStateWithLifecycle()
-    val historyTransportFilter by viewModel.historyTransportFilter.collectAsStateWithLifecycle()
     val historyDateRange by viewModel.historyDateRange.collectAsStateWithLifecycle()
-    val historyCaptureModeFilter by viewModel.historyCaptureModeFilter.collectAsStateWithLifecycle()
-    val historyPlaceFilter by viewModel.historyPlaceFilter.collectAsStateWithLifecycle()
-    val historySortOption by viewModel.historySortOption.collectAsStateWithLifecycle()
+    val customDateStartMillis by viewModel.customDateStartMillis.collectAsStateWithLifecycle()
+    val customDateEndMillis by viewModel.customDateEndMillis.collectAsStateWithLifecycle()
+    val historyCategoryFilter by viewModel.historyCategoryFilter.collectAsStateWithLifecycle()
     val diagnosticsSuite by viewModel.diagnosticsSuite.collectAsStateWithLifecycle()
     val pingState by viewModel.pingState.collectAsStateWithLifecycle()
     val dnsState by viewModel.dnsState.collectAsStateWithLifecycle()
     val recoveryWarning by viewModel.recoveryWarning.collectAsStateWithLifecycle()
-    val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
+    val feedbackMessage by viewModel.feedbackMessage.collectAsStateWithLifecycle()
 
     var showSaveSheet by remember { mutableStateOf(false) }
     var showSaveCurrentMeasurementSheet by remember { mutableStateOf(false) }
+    var showOptimizeConfirmDialog by remember { mutableStateOf(false) }
     var editingPlace by remember { mutableStateOf<SignalPlace?>(null) }
     var inspectedPlaceId by remember { mutableStateOf<String?>(null) }
 
@@ -212,18 +214,9 @@ private fun HanAppShell(
         inspectedPlaceId?.let { id -> placeAggregates.firstOrNull { it.place.id == id } }
     }
 
-    val snackbarHostState = remember { SnackbarHostState() }
-    LaunchedEffect(snackbarMessage) {
-        snackbarMessage?.let { msg ->
-            snackbarHostState.showSnackbar(msg)
-            viewModel.consumeSnackbar()
-        }
-    }
-
     val isSecondaryRoute = currentRoute in setOf(
         HanRoutes.WIFI,
-        HanRoutes.MOBILE,
-        HanRoutes.SPEED_TEST
+        HanRoutes.MOBILE
     )
 
     fun navigateTopLevel(route: String) {
@@ -242,6 +235,8 @@ private fun HanAppShell(
         }
     }
 
+    val totalRoomCount = roomDiagnostics.size + roomSpeedTests.size + roomNetworkEvents.size
+
     val topBarTitle = when (currentRoute) {
         HanRoutes.DASHBOARD -> stringResource(R.string.app_name)
         HanRoutes.PLACES -> "My Signal Places"
@@ -250,14 +245,13 @@ private fun HanAppShell(
         HanRoutes.SETTINGS -> stringResource(R.string.nav_settings)
         HanRoutes.WIFI -> "Wi-Fi Analyzer"
         HanRoutes.MOBILE -> "Mobile Signal"
-        HanRoutes.SPEED_TEST -> stringResource(R.string.nav_speed_test)
         else -> stringResource(R.string.app_name)
     }
 
     val topBarSubtitle = when (currentRoute) {
         HanRoutes.DASHBOARD -> "${snapshot.activeTransport} • ${monitoringState.label}"
         HanRoutes.PLACES -> "${allPlaces.size} saved locally"
-        HanRoutes.HISTORY -> "${allMeasurements.size} local measurement(s)"
+        HanRoutes.HISTORY -> "$totalRoomCount offline Room record(s)"
         else -> snapshot.primaryNetworkName
     }
 
@@ -313,12 +307,6 @@ private fun HanAppShell(
                         icon = { Icon(Icons.Filled.SignalCellularAlt, contentDescription = "Mobile") },
                         label = { Text("Mobile") }
                     )
-                    NavigationRailItem(
-                        selected = currentRoute == HanRoutes.SPEED_TEST,
-                        onClick = { navigateSecondary(HanRoutes.SPEED_TEST) },
-                        icon = { Icon(Icons.Filled.Speed, contentDescription = "Speed Test") },
-                        label = { Text("Speed") }
-                    )
                 }
                 VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             }
@@ -327,7 +315,12 @@ private fun HanAppShell(
                 modifier = Modifier.weight(1f),
                 containerColor = MaterialTheme.colorScheme.surface,
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
-                snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+                snackbarHost = {
+                    HanGlobalFeedbackHost(
+                        feedback = feedbackMessage,
+                        onDismiss = { viewModel.dismissFeedback(it) }
+                    )
+                },
                 topBar = {
                     Column {
                         TopAppBar(
@@ -491,8 +484,8 @@ private fun HanAppShell(
                             monitoringState = monitoringState,
                             monitoringConfig = settings.monitoringConfig,
                             recentLivePoints = recentLivePoints,
+                            signalHistory10Min = signalHistory10Min,
                             speedTestState = speedTestState,
-                            throughputHistory = throughputHistory,
                             recentHistory = allMeasurements,
                             bestPlace = topPlace,
                             speedUnit = settings.speedUnit,
@@ -502,6 +495,7 @@ private fun HanAppShell(
                             onDismissRecoveryWarning = { viewModel.dismissRecoveryWarning() },
                             onStartSpeedTest = { viewModel.startSpeedTest() },
                             onCancelSpeedTest = { viewModel.cancelSpeedTest() },
+                            onOpenOptimize = { showOptimizeConfirmDialog = true },
                             onStartMonitoring = { viewModel.startLiveMonitoring() },
                             onPauseMonitoring = { viewModel.pauseLiveMonitoring() },
                             onResumeMonitoring = { viewModel.resumeLiveMonitoring() },
@@ -513,7 +507,6 @@ private fun HanAppShell(
                                 showSaveSheet = true
                             },
                             onOpenMonitoringSettings = { navigateTopLevel(HanRoutes.SETTINGS) },
-                            onOpenSpeedTestScreen = { navigateSecondary(HanRoutes.SPEED_TEST) },
                             onOpenDiagnostics = { navigateTopLevel(HanRoutes.DIAGNOSTICS) },
                             onOpenPlaces = { navigateTopLevel(HanRoutes.PLACES) },
                             onOpenHistory = { navigateTopLevel(HanRoutes.HISTORY) },
@@ -552,28 +545,28 @@ private fun HanAppShell(
                     }
                     composable(HanRoutes.HISTORY) {
                         TestHistoryScreen(
-                            history = filteredMeasurements,
-                            totalCount = allMeasurements.size,
-                            places = allPlaces,
+                            diagnostics = filteredRoomDiagnostics,
+                            speedTests = filteredRoomSpeedTests,
+                            events = filteredRoomEvents,
+                            totalRecordsCount = totalRoomCount,
                             searchQuery = historySearchQuery,
-                            transportFilter = historyTransportFilter,
                             dateRange = historyDateRange,
-                            captureModeFilter = historyCaptureModeFilter,
-                            placeFilter = historyPlaceFilter,
-                            sortOption = historySortOption,
+                            customStartMillis = customDateStartMillis,
+                            customEndMillis = customDateEndMillis,
+                            categoryFilter = historyCategoryFilter,
                             speedUnit = settings.speedUnit,
                             confirmBeforeDelete = settings.confirmBeforeDelete,
                             onSearchChange = { viewModel.updateHistorySearch(it) },
-                            onSelectTransport = { viewModel.selectHistoryTransport(it) },
                             onSelectDateRange = { viewModel.selectHistoryDateRange(it) },
-                            onSelectCaptureMode = { viewModel.selectHistoryCaptureMode(it) },
-                            onSelectPlace = { viewModel.selectHistoryPlace(it) },
-                            onSelectSort = { viewModel.selectHistorySort(it) },
-                            onDeleteItem = { viewModel.deleteMeasurement(it) },
-                            onClearAll = { viewModel.deleteAllMeasurements() },
-                            onBuildJsonExport = { viewModel.buildJsonExport() },
-                            onBuildCsvExport = { viewModel.buildCsvExport() },
-                            onShowMessage = { viewModel.postUserMessage(it) }
+                            onSetCustomDateRange = { s, e -> viewModel.setCustomHistoryDateRange(s, e) },
+                            onSelectCategory = { viewModel.selectHistoryCategory(it) },
+                            onDeleteDiagnostic = { viewModel.deleteRoomDiagnostic(it) },
+                            onDeleteSpeedTest = { viewModel.deleteRoomSpeedTest(it) },
+                            onDeleteEvent = { viewModel.deleteRoomNetworkEvent(it) },
+                            onClearAll = { viewModel.deleteAllRoomHistory() },
+                            onBuildJsonExport = { viewModel.buildRoomJsonExport() },
+                            onBuildCsvExport = { viewModel.buildRoomCsvExport() },
+                            onShowFeedback = { msg, type -> viewModel.showFeedback(msg, type) }
                         )
                     }
                     composable(HanRoutes.DIAGNOSTICS) {
@@ -609,47 +602,46 @@ private fun HanAppShell(
                             onDeleteAllMeasurements = { viewModel.deleteAllMeasurements() },
                             onDeleteAllLocalData = { viewModel.deleteAllLocalData() },
                             onResetSettings = { viewModel.resetSettings() },
-                            onShowMessage = { viewModel.postUserMessage(it) }
+                            onShowFeedback = { msg, type -> viewModel.showFeedback(msg, type) }
                         )
                     }
                     composable(HanRoutes.WIFI) {
                         WifiAnalyzerScreen(
                             snapshot = snapshot,
-                            signalHistoryDbm = signalHistory,
+                            signalHistory10Min = signalHistory10Min,
                             showUnavailableMetrics = settings.showUnavailableMetrics,
-                            onRefresh = { viewModel.refreshTelemetryNow(force = true) },
+                            onRefresh = { viewModel.refreshWifiAnalyzer() },
                             onSaveSnapshot = { viewModel.saveUnassignedSnapshot(CaptureMode.WIFI_ONLY) },
                             onRunCompleteTest = {
                                 viewModel.startSpeedTest(captureMode = CaptureMode.COMPLETE_TEST)
-                                navigateSecondary(HanRoutes.SPEED_TEST)
-                            }
+                            },
+                            onShowFeedback = { msg, type -> viewModel.showFeedback(msg, type) }
                         )
                     }
                     composable(HanRoutes.MOBILE) {
                         MobileSignalScreen(
                             snapshot = snapshot,
+                            signalHistory10Min = signalHistory10Min,
                             showUnavailableMetrics = settings.showUnavailableMetrics,
-                            onRefresh = { viewModel.refreshTelemetryNow(force = true) },
-                            onSaveSnapshot = { viewModel.saveUnassignedSnapshot(CaptureMode.CELLULAR_ONLY) }
-                        )
-                    }
-                    composable(HanRoutes.SPEED_TEST) {
-                        SpeedTestScreen(
-                            snapshot = snapshot,
-                            speedTestState = speedTestState,
-                            throughputHistory = throughputHistory,
-                            speedUnit = settings.speedUnit,
-                            onStartTest = { viewModel.startSpeedTest() },
-                            onCancelTest = { viewModel.cancelSpeedTest() },
-                            onSavePlace = {
-                                editingPlace = null
-                                showSaveSheet = true
-                            }
+                            onRefresh = { viewModel.refreshMobileSignal() },
+                            onSaveSnapshot = { viewModel.saveUnassignedSnapshot(CaptureMode.CELLULAR_ONLY) },
+                            onShowFeedback = { msg, type -> viewModel.showFeedback(msg, type) }
                         )
                     }
                 }
             }
         }
+    }
+
+    if (showOptimizeConfirmDialog) {
+        OptimizeNetworkConfirmationDialog(
+            snapshot = snapshot,
+            onContinue = {
+                showOptimizeConfirmDialog = false
+                viewModel.runNetworkOptimization()
+            },
+            onDismiss = { showOptimizeConfirmDialog = false }
+        )
     }
 
     if (showSaveSheet) {
@@ -705,7 +697,7 @@ private fun HanAppShell(
                 viewModel.deletePlace(place, deleteMeasurements)
             },
             onBuildPlaceJsonExport = { placeId -> viewModel.buildPlaceJsonExport(placeId) },
-            onShowMessage = { viewModel.postUserMessage(it) }
+            onShowFeedback = { msg, type -> viewModel.showFeedback(msg, type) }
         )
     }
 }

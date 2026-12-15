@@ -142,6 +142,16 @@ fun calculateThroughputMbps(bytesTransferred: Long, elapsedSeconds: Double): Dou
     return (bytesTransferred * 8.0) / (elapsedSeconds * 1_000_000.0)
 }
 
+/**
+ * Exact arithmetic mean of valid throughput samples in Mbps:
+ * Sum of Valid Speed Samples / Number of Valid Samples.
+ */
+fun calculateArithmeticMeanMbps(samples: List<Double>): Double? {
+    val valid = samples.filter { it.isFinite() && it > 0.0 }
+    if (valid.isEmpty()) return null
+    return valid.sum() / valid.size.toDouble()
+}
+
 fun rssiToProgress(rssiDbm: Int?, minDbm: Int = -110, maxDbm: Int = -35): Float {
     if (rssiDbm == null) return 0f
     return ((rssiDbm - minDbm).toFloat() / (maxDbm - minDbm).toFloat()).coerceIn(0.05f, 1f)
@@ -206,6 +216,15 @@ data class NetworkSnapshot(
     val hasLocationPermission: Boolean = false,
     val hasPhoneStatePermission: Boolean = false,
     val hasNearbyWifiPermission: Boolean = false,
+    val isAirplaneModeOn: Boolean = false,
+    val isWifiEnabled: Boolean = false,
+    val isWifiReconnecting: Boolean = false,
+    val isMobileDataEnabled: Boolean? = null,
+    val isLocationServicesEnabled: Boolean = true,
+    val hasTelephonyHardware: Boolean = true,
+    val isCellularOutOfService: Boolean = false,
+    val isCellularSearching: Boolean = false,
+    val wifiScanAvailable: Boolean = false,
     val nearbyWifiNetworks: List<NearbyWifiNetwork> = emptyList(),
     val scanTimestampMillis: Long? = null,
     val deviceSummary: String = "",
@@ -251,9 +270,9 @@ enum class SpeedTestPhase(val label: String) {
     IDLE("Ready"),
     PREPARING("Preparing test…"),
     PING("Measuring latency…"),
-    DOWNLOAD("Testing download…"),
-    UPLOAD("Testing upload…"),
-    FINALIZING("Finalizing results…"),
+    DOWNLOAD("Download Testing"),
+    UPLOAD("Upload Testing"),
+    FINALIZING("Calculating final averages…"),
     COMPLETED("Completed"),
     CANCELLED("Cancelled"),
     ERROR("Test failed");
@@ -271,17 +290,22 @@ data class ThroughputPoint(
 data class SpeedTestUiState(
     val phase: SpeedTestPhase = SpeedTestPhase.IDLE,
     val progress: Float = 0f,
-    val currentLiveMbps: Double = 0.0,
+    val phaseProgress: Float = 0f,
+    val remainingSeconds: Int = 0,
     val downloadMbps: Double? = null,
     val uploadMbps: Double? = null,
+    val downloadDurationSeconds: Double = 0.0,
+    val uploadDurationSeconds: Double = 0.0,
     val pingMs: Double? = null,
     val jitterMs: Double? = null,
     val packetLossPercent: Double? = null,
+    val networkTypeLabel: String? = null,
     val endpointLabel: String? = null,
     val statusMessage: String? = null,
     val errorMessage: String? = null,
     val userError: UserVisibleError? = null,
-    val lastCompletedMillis: Long? = null
+    val lastCompletedMillis: Long? = null,
+    val autoSavedToRoom: Boolean = false
 )
 
 data class PingProbeSample(

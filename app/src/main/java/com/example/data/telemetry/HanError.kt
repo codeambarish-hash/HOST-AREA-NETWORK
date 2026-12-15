@@ -14,6 +14,8 @@ sealed interface HanError {
     data class FeatureUnavailable(val featureName: String) : HanError
     data class Timeout(val phase: String) : HanError
     data class EndpointUnavailable(val endpointLabel: String, val detail: String? = null) : HanError
+    data class TestInterrupted(val detail: String) : HanError
+    data class ConnectionTooSlow(val detail: String) : HanError
     data object Cancelled : HanError
     data class InvalidData(val detail: String) : HanError
     data class StorageFailure(val detail: String) : HanError
@@ -59,10 +61,20 @@ fun HanError.toUserVisibleError(): UserVisibleError = when (this) {
         technicalDetails = "ErrorType: Timeout(phase=$phase)"
     )
     is HanError.EndpointUnavailable -> UserVisibleError(
-        title = "Test Endpoint Unreachable",
+        title = "Speed Test Unavailable",
         explanation = "Could not reach $endpointLabel to complete throughput measurement.",
         nextAction = "Verify internet access, check VPN/firewall settings, and try again.",
         technicalDetails = sanitizeTechnicalDetail("Endpoint=$endpointLabel ${detail.orEmpty()}")
+    )
+    is HanError.TestInterrupted -> UserVisibleError(
+        title = "Test Interrupted",
+        explanation = detail,
+        nextAction = "Wait for a stable connection and retry."
+    )
+    is HanError.ConnectionTooSlow -> UserVisibleError(
+        title = "Connection Too Slow",
+        explanation = detail,
+        nextAction = "Move closer to your router or switch to a stronger connection."
     )
     HanError.Cancelled -> UserVisibleError(
         title = "Measurement Cancelled",

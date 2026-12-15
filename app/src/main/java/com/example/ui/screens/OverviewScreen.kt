@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddLocationAlt
+import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.ChevronRight
@@ -71,8 +72,8 @@ import com.example.data.telemetry.MonitoringConfig
 import com.example.data.telemetry.MonitoringState
 import com.example.data.telemetry.NetworkSnapshot
 import com.example.data.telemetry.SignalQuality
+import com.example.data.telemetry.SpeedTestPhase
 import com.example.data.telemetry.SpeedTestUiState
-import com.example.data.telemetry.ThroughputPoint
 import com.example.data.telemetry.classifyDownloadSpeed
 import com.example.data.telemetry.classifyJitterMs
 import com.example.data.telemetry.classifyPingMs
@@ -82,8 +83,8 @@ import com.example.data.telemetry.rssiToProgress
 import com.example.ui.components.ActiveSpeedPointsChart
 import com.example.ui.components.FreshnessBadge
 import com.example.ui.components.HanCard
-import com.example.ui.components.LiveSignalPointsChart
-import com.example.ui.components.LiveThroughputChart
+import com.example.ui.components.HanCompanyFooter
+import com.example.ui.components.SignalFluctuation10MinChart
 import com.example.ui.components.SignalProgressBar
 import com.example.ui.components.StatusPillBadge
 import com.example.ui.components.formatSpeedValue
@@ -102,8 +103,8 @@ fun OverviewScreen(
     monitoringState: MonitoringState,
     monitoringConfig: MonitoringConfig,
     recentLivePoints: List<LiveMeasurementPoint>,
+    signalHistory10Min: List<LiveMeasurementPoint>,
     speedTestState: SpeedTestUiState,
-    throughputHistory: List<ThroughputPoint>,
     recentHistory: List<MeasurementRecord>,
     bestPlace: PlaceAggregates?,
     speedUnit: SpeedUnit,
@@ -113,6 +114,7 @@ fun OverviewScreen(
     onDismissRecoveryWarning: () -> Unit,
     onStartSpeedTest: () -> Unit,
     onCancelSpeedTest: () -> Unit,
+    onOpenOptimize: () -> Unit,
     onStartMonitoring: () -> Unit,
     onPauseMonitoring: () -> Unit,
     onResumeMonitoring: () -> Unit,
@@ -121,7 +123,6 @@ fun OverviewScreen(
     onOpenSaveCurrentMeasurement: () -> Unit,
     onOpenSaveSheet: () -> Unit,
     onOpenMonitoringSettings: () -> Unit,
-    onOpenSpeedTestScreen: () -> Unit,
     onOpenDiagnostics: () -> Unit,
     onOpenPlaces: () -> Unit,
     onOpenHistory: () -> Unit,
@@ -132,14 +133,18 @@ fun OverviewScreen(
     val isTesting = speedTestState.phase.isActive || monitoringState == MonitoringState.RUNNING_ACTIVE_TEST
     val latestSpeedRecord = recentHistory.firstOrNull { it.downloadMbps != null || it.uploadMbps != null || it.pingMs != null }
 
-    // Periodic UI clock for real-time freshness/Stale badges
+    // Periodic UI clock for real-time freshness/Stale badges and rolling 10-minute signal window
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
-            delay(5000L)
+            delay(2000L)
             nowMillis = System.currentTimeMillis()
         }
     }
+    val effectiveNowMillis = maxOf(
+        nowMillis,
+        signalHistory10Min.lastOrNull()?.timestampMillis ?: nowMillis
+    )
     val freshnessPolicy = remember { FreshnessPolicy() }
 
     // Data-use confirmation dialog when user starts an active test on cellular/metered network
@@ -307,23 +312,11 @@ fun OverviewScreen(
 
                     if (isTesting) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = speedTestState.statusMessage ?: "Running active HTTPS speed test…",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.secondary
-                                )
-                                if (speedTestState.currentLiveMbps > 0.0) {
-                                    Text(
-                                        text = formatSpeedWithUnit(speedTestState.currentLiveMbps, speedUnit),
-                                        style = HanMonoStyles.Small,
-                                        color = MaterialTheme.colorScheme.secondary
-                                    )
-                                }
-                            }
+                            Text(
+                                text = speedTestState.statusMessage ?: "Testing network speed…",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.secondary
+                            )
                             LinearProgressIndicator(
                                 progress = { speedTestState.progress.coerceIn(0f, 1f) },
                                 modifier = Modifier
@@ -334,8 +327,22 @@ fun OverviewScreen(
                                 trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
                             )
                         }
+                    } else if (speedTestState.phase == SpeedTestPhase.ERROR && speedTestState.errorMessage != null) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = HanThemeExtras.semanticColors.errorContainer,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = speedTestState.errorMessage,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = HanThemeExtras.semanticColors.onErrorContainer,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
                     }
 
+                    // Prominent primary action row: Start Speed Test + Optimize Network
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -378,24 +385,42 @@ fun OverviewScreen(
                             ) {
                                 Icon(Icons.Filled.Speed, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text(stringResource(R.string.action_start_speed_test), style = MaterialTheme.typography.labelMedium)
+                                Text(stringResource(R.string.action_start_speed_test), style = MaterialTheme.typography.labelMedium, maxLines = 1)
                             }
                         }
 
-                        OutlinedButton(
-                            onClick = onOpenSaveSheet,
+                        Button(
+                            onClick = onOpenOptimize,
                             shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary
+                            ),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
                             modifier = Modifier
                                 .weight(1f)
                                 .height(48.dp)
-                                .testTag("overview_save_place_button")
+                                .testTag("overview_optimize_button")
                         ) {
-                            Icon(Icons.Filled.AddLocationAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Filled.AutoFixHigh, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(stringResource(R.string.action_save_place), style = MaterialTheme.typography.labelMedium)
+                            Text("Optimize", style = MaterialTheme.typography.labelMedium, maxLines = 1)
                         }
+                    }
+
+                    OutlinedButton(
+                        onClick = onOpenSaveSheet,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("overview_save_place_button")
+                    ) {
+                        Icon(Icons.Filled.AddLocationAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(stringResource(R.string.action_save_place), style = MaterialTheme.typography.labelMedium)
                     }
                 }
             }
@@ -637,18 +662,14 @@ fun OverviewScreen(
                             value = displayDownload?.let { formatSpeedValue(it, speedUnit) } ?: "Not measured",
                             unit = if (displayDownload != null) "${speedUnit.label} • ${dlQuality.label}" else "",
                             compactValue = displayDownload == null,
-                            modifier = Modifier
-                                .weight(1f)
-                                .clickable(onClick = onOpenSpeedTestScreen)
+                            modifier = Modifier.weight(1f)
                         )
                         SpeedStatCard(
                             label = "Upload",
                             value = displayUpload?.let { formatSpeedValue(it, speedUnit) } ?: "Not measured",
                             unit = if (displayUpload != null) speedUnit.label else "",
                             compactValue = displayUpload == null,
-                            modifier = Modifier
-                                .weight(1f)
-                                .clickable(onClick = onOpenSpeedTestScreen)
+                            modifier = Modifier.weight(1f)
                         )
                     }
                     Row(
@@ -843,32 +864,25 @@ fun OverviewScreen(
                 }
             }
 
-            // 5. Spec Section 26.10: Separate Live Signal Observations Chart (Passive APIs)
+            // 5. Rolling 10-Minute Signal Fluctuation Graph (Compose Canvas)
             item {
                 HanCard(modifier = Modifier.testTag("overview_live_signal_chart_card")) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Live Signal Observations",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "Passive Android API readings (no speed traffic)",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            ChartLegendDot("Wi-Fi", MaterialTheme.colorScheme.secondary)
-                            ChartLegendDot("Cell", HanThemeExtras.semanticColors.success)
-                        }
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Signal Fluctuation (Last 10 Minutes)",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Passive Android radio observations over a rolling 10-minute window",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
-                    LiveSignalPointsChart(points = recentLivePoints)
+                    SignalFluctuation10MinChart(
+                        points = signalHistory10Min,
+                        nowMillis = effectiveNowMillis
+                    )
                 }
             }
 
@@ -898,11 +912,7 @@ fun OverviewScreen(
                             ChartLegendDot("Fail", HanThemeExtras.semanticColors.error)
                         }
                     }
-                    if (speedTestState.phase.isActive && throughputHistory.size >= 2) {
-                        LiveThroughputChart(points = throughputHistory)
-                    } else {
-                        ActiveSpeedPointsChart(points = recentLivePoints)
-                    }
+                    ActiveSpeedPointsChart(points = recentLivePoints)
                 }
             }
 
@@ -975,6 +985,11 @@ fun OverviewScreen(
                         }
                     }
                 }
+            }
+
+            // 8. Subtle Company Footer
+            item {
+                HanCompanyFooter()
             }
         }
     }

@@ -46,6 +46,7 @@ interface LiveMonitoringController {
     val state: StateFlow<MonitoringState>
     val liveSnapshot: StateFlow<LiveNetworkSnapshot>
     val recentPoints: StateFlow<List<LiveMeasurementPoint>>
+    val signalHistoryLast10Minutes: StateFlow<List<LiveMeasurementPoint>>
 
     suspend fun start(config: MonitoringConfig)
     suspend fun pause(reason: String? = null)
@@ -97,6 +98,10 @@ class DefaultLiveMonitoringController(
 
     private val _recentPoints = MutableStateFlow<List<LiveMeasurementPoint>>(emptyList())
     override val recentPoints: StateFlow<List<LiveMeasurementPoint>> = _recentPoints.asStateFlow()
+
+    private val _signalHistoryLast10Minutes = MutableStateFlow<List<LiveMeasurementPoint>>(emptyList())
+    override val signalHistoryLast10Minutes: StateFlow<List<LiveMeasurementPoint>> =
+        _signalHistoryLast10Minutes.asStateFlow()
 
     @Volatile
     private var currentConfig: MonitoringConfig = MonitoringConfig()
@@ -212,6 +217,7 @@ class DefaultLiveMonitoringController(
 
     override fun clearLivePoints() {
         _recentPoints.value = emptyList()
+        _signalHistoryLast10Minutes.value = emptyList()
     }
 
     override fun close() {
@@ -492,6 +498,15 @@ class DefaultLiveMonitoringController(
             MonitoringConfig.MAX_RETAIN_POINTS
         )
         _recentPoints.update { existing -> (existing + point).takeLast(cap) }
+
+        if (point.wifiRssiDbm != null || point.cellularSignalDbm != null || point.source == LivePointSource.FAILED_ATTEMPT) {
+            val cutoff = maxOf(clock(), point.timestampMillis) - SignalFluctuationAnalytics.TEN_MINUTES_MILLIS
+            _signalHistoryLast10Minutes.update { existing ->
+                (existing + point)
+                    .filter { it.timestampMillis >= cutoff }
+                    .takeLast(MAX_TEN_MINUTE_SIGNAL_POINTS)
+            }
+        }
     }
 
     private fun derivePassiveState(snap: NetworkSnapshot): MonitoringState = when {
@@ -506,5 +521,9 @@ class DefaultLiveMonitoringController(
         activeCycleJob = null
         sessionJob?.cancel()
         sessionJob = null
+    }
+
+    companion object {
+        private const val MAX_TEN_MINUTE_SIGNAL_POINTS = 600
     }
 }

@@ -15,11 +15,14 @@ import com.example.data.telemetry.ActiveMonitoringSafeguards
 import com.example.data.telemetry.DefaultLiveMonitoringController
 import com.example.data.telemetry.FreshnessPolicy
 import com.example.data.telemetry.HanError
+import com.example.data.telemetry.LiveMeasurementPoint
 import com.example.data.telemetry.LivePointSource
 import com.example.data.telemetry.LiveTelemetrySource
 import com.example.data.telemetry.MonitoringConfig
 import com.example.data.telemetry.MonitoringState
 import com.example.data.telemetry.NetworkSnapshot
+import com.example.data.telemetry.SignalFluctuationAnalytics
+import com.example.data.telemetry.SignalFluctuationSeries
 import com.example.data.telemetry.SignalQuality
 import com.example.data.telemetry.SpeedTestSummary
 import com.example.data.telemetry.calculateConsecutiveJitter
@@ -525,6 +528,127 @@ class HanDomainAndStorageTest {
         assertEquals(MonitoringState.RUNNING_PASSIVE, controller.state.value)
         controller.stop()
         assertEquals(MonitoringState.STOPPED, controller.state.value)
+        controller.close()
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun signalFluctuationAnalytics_filtersTenMinuteWindowAndSummarizesHonestly() {
+        val now = 1_000_000L
+        val tenMin = SignalFluctuationAnalytics.TEN_MINUTES_MILLIS
+
+        val points = listOf(
+            // Older than 10 minutes -> must be excluded
+            LiveMeasurementPoint(
+                timestampMillis = now - tenMin - 5_000L,
+                wifiRssiDbm = -40,
+                cellularSignalDbm = -80
+            ),
+            // Within 10 minutes (unsorted input to verify chronological sorting)
+            LiveMeasurementPoint(
+                timestampMillis = now - 60_000L,
+                wifiRssiDbm = -68,
+                cellularSignalDbm = -96
+            ),
+            LiveMeasurementPoint(
+                timestampMillis = now - 300_000L,
+                wifiRssiDbm = -56,
+                cellularSignalDbm = -90
+            ),
+            // Failed attempt within window -> preserved for chart X marker, excluded from dBm stats
+            LiveMeasurementPoint(
+                timestampMillis = now - 120_000L,
+                wifiRssiDbm = null,
+                cellularSignalDbm = null,
+                source = LivePointSource.FAILED_ATTEMPT,
+                failureReason = "Timed out"
+            ),
+            LiveMeasurementPoint(
+                timestampMillis = now - 10_000L,
+                wifiRssiDbm = -62,
+                cellularSignalDbm = -99
+            )
+        )
+
+        val filtered = SignalFluctuationAnalytics.filterLastTenMinutes(points, nowMillis = now)
+        assertEquals(4, filtered.size)
+        assertEquals(now - 300_000L, filtered.first().timestampMillis)
+        assertEquals(now - 10_000L, filtered.last().timestampMillis)
+
+        val wifiSummary = SignalFluctuationAnalytics.summarize(points, SignalFluctuationSeries.WIFI, nowMillis = now)
+        assertEquals(3, wifiSummary.sampleCount)
+        assertEquals(-68, wifiSummary.minDbm)
+        assertEquals(-56, wifiSummary.maxDbm)
+        assertEquals(-62, wifiSummary.latestDbm)
+        assertEquals(-62.0, wifiSummary.avgDbm!!, 0.001)
+        assertEquals(12, wifiSummary.fluctuationSwingDb)
+        assertEquals("Fluctuating (Δ12 dB)", wifiSummary.stabilityLabel)
+
+        val cellSummary = SignalFluctuationAnalytics.summarize(points, SignalFluctuationSeries.CELLULAR, nowMillis = now)
+        assertEquals(3, cellSummary.sampleCount)
+        assertEquals(-99, cellSummary.minDbm)
+        assertEquals(-90, cellSummary.maxDbm)
+        assertEquals(-99, cellSummary.latestDbm)
+        assertEquals(9, cellSummary.fluctuationSwingDb)
+        assertEquals("Moderate (Δ9 dB)", cellSummary.stabilityLabel)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun liveMonitoringController_tenMinuteSignalHistoryPrunesOldPointsAndClearsCleanly() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        var fakeNow = 100_000L
+        var currentRssi = -55
+
+        val fakeSource = object : LiveTelemetrySource {
+            override fun captureSnapshot(): NetworkSnapshot = NetworkSnapshot(
+                isOnline = true,
+                isValidated = true,
+                transport = NetworkTransport.WIFI,
+                wifiConnected = true,
+                wifiRssiDbm = currentRssi,
+                wifiStatus = MetricStatus.ACTUAL,
+                timestampMillis = fakeNow
+            )
+            override fun observeEvents(): Flow<Unit> = emptyFlow()
+            override fun getBatteryPercent(): Int = 90
+            override fun isScreenInteractive(): Boolean = true
+        }
+
+        val controller = DefaultLiveMonitoringController(
+            parentScope = backgroundScope,
+            telemetrySource = fakeSource,
+            activeSpeedRunner = { _, _ -> Result.failure(IllegalStateException("Not used")) },
+            ioDispatcher = dispatcher,
+            clock = { fakeNow }
+        )
+
+        // First sample at t = 100s
+        controller.refreshNow()
+        assertEquals(1, controller.signalHistoryLast10Minutes.value.size)
+        assertEquals(-55, controller.signalHistoryLast10Minutes.value.first().wifiRssiDbm)
+
+        // Second sample at t = 400s (5 minutes later -> both kept)
+        fakeNow = 400_000L
+        currentRssi = -63
+        controller.refreshNow()
+        assertEquals(2, controller.signalHistoryLast10Minutes.value.size)
+
+        // Third sample at t = 750s (> 10 minutes after first sample -> first sample pruned, 2 kept)
+        fakeNow = 750_000L
+        currentRssi = -59
+        controller.refreshNow()
+        val retained = controller.signalHistoryLast10Minutes.value
+        assertEquals(2, retained.size)
+        assertEquals(400_000L, retained.first().timestampMillis)
+        assertEquals(-63, retained.first().wifiRssiDbm)
+        assertEquals(750_000L, retained.last().timestampMillis)
+        assertEquals(-59, retained.last().wifiRssiDbm)
+
+        // Clear live points clears the 10-minute signal buffer too
+        controller.clearLivePoints()
+        assertTrue(controller.signalHistoryLast10Minutes.value.isEmpty())
+
         controller.close()
         advanceUntilIdle()
     }
