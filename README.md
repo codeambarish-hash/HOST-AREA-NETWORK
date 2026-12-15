@@ -19,7 +19,7 @@ Built with a focus on real-time monitoring, reliable measurements, offline stora
 - Detect network disconnections and reconnections.
 - Display signal quality indicators.
 
-### ⚡ 8-Second Internet Speed Test
+### ⚡ Internet Speed Test
 
 - Measure actual download speed.
 - Measure actual upload speed.
