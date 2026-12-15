@@ -221,8 +221,8 @@ The goal of HAN is to provide users with a practical network intelligence tool t
 
 AI & Data Science Student | Developer | AI Enthusiast
 
-**Organization:** INVICTUS Technology Ltd Pvt
-**Location:** Madurai, Tamil Nadu, India (MDU)
+**Organization:** INVICTUS Technology Ltd Pvt.
+**Location:** Madurai, Tamil Nadu, India.
 
 ---
 
@@ -232,4 +232,4 @@ Add your chosen open-source license here.
 
 ---
 
-\<p align="center">   \<b>HAN – Host Area Network\</b>\<br/>   Know Your Network. Wherever You Are.   \<br/>\<br/>   Developed with ❤️ by AMBARISH\<br/>   INVICTUS Technology Ltd Pvt \</p>
+\<p align="center">   \<b>HAN – Host Area Network\</b>\<br/>   Know Your Network. Wherever You Are.   \<br/>\<br/>   Developed  by AMBARISH\<br/>   INVICTUS Technology Ltd Pvt \</p>
