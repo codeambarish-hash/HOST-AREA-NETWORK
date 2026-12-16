@@ -219,7 +219,7 @@ The goal of HAN is to provide users with a practical network intelligence tool t
 
 **AMBARISH SJ**
 
-AI & Data Science Student | Developer | AI Enthusiast
+**AI & Data Science Student | Developer | AI Enthusiast**
 
 **Organization:** INVICTUS Technology Ltd Pvt.
 **Location:** Madurai, Tamil Nadu, India.
