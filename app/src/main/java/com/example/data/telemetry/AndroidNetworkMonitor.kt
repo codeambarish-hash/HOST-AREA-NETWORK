@@ -598,7 +598,9 @@ class AndroidNetworkMonitor(private val context: Context) {
             else -> CellularRadioState.UNAVAILABLE to MetricStatus.UNAVAILABLE
         }
 
-        val serviceState = if (phoneStateGranted || locationGranted) {
+        val serviceState = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            (phoneStateGranted || locationGranted)
+        ) {
             runCatching { tm.serviceState }.getOrNull()
         } else null
         val isOutOfService = serviceState?.state == ServiceState.STATE_OUT_OF_SERVICE ||
@@ -652,6 +654,7 @@ class AndroidNetworkMonitor(private val context: Context) {
     }
 
     @SuppressLint("MissingPermission")
+    @Suppress("DEPRECATION")
     private fun readNearbyWifiScans(): List<NearbyWifiNetwork> {
         val results: List<ScanResult> = runCatching {
             wifiManager?.scanResults ?: emptyList()
@@ -699,6 +702,7 @@ class AndroidNetworkMonitor(private val context: Context) {
         else -> "Wi-Fi"
     }
 
+    @Suppress("DEPRECATION")
     private fun cellularTypeLabel(type: Int): String? = when (type) {
         TelephonyManager.NETWORK_TYPE_NR -> "5G NR"
         TelephonyManager.NETWORK_TYPE_LTE -> "4G LTE"

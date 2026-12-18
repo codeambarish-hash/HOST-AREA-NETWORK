@@ -1,11 +1,14 @@
 package com.example.widget
 
+import android.Manifest
 import android.app.Service
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -56,7 +59,12 @@ class HanSpeedTestWidgetService : Service() {
                     context = applicationContext,
                     showToast = true,
                     onPhaseUpdate = { phaseText ->
-                        if (HanWidgetNotificationHelper.hasNotificationPermission(applicationContext)) {
+                        val canNotify = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                            ContextCompat.checkSelfPermission(
+                                applicationContext,
+                                Manifest.permission.POST_NOTIFICATIONS
+                            ) == PackageManager.PERMISSION_GRANTED
+                        if (canNotify) {
                             val updated = HanWidgetNotificationHelper.buildOngoingSpeedTestNotification(
                                 applicationContext,
                                 phaseText

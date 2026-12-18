@@ -166,7 +166,8 @@ object WifiChannelAnalyzer {
                 if (weight > 0.0) {
                     energySum += weight * signalEnergyWeight(ap.rssiDbm)
                     if (weight >= 0.25) overlapCount++
-                    if (strongestDbm == null || ap.rssiDbm > strongestDbm!!) {
+                    val currentStrongest = strongestDbm
+                    if (currentStrongest == null || ap.rssiDbm > currentStrongest) {
                         strongestDbm = ap.rssiDbm
                     }
                 }

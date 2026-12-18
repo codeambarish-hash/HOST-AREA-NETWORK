@@ -15,8 +15,4 @@
     <color name="han_widget_amber">#FFB45309</color>
     <color name="han_widget_red">#FFBA1A1A</color>
     <color name="han_widget_cyan">#FF0284C7</color>
-    <color name="han_widget_badge_online_bg">#FFECFDF5</color>
-    <color name="han_widget_badge_weak_bg">#FFFFFBEB</color>
-    <color name="han_widget_badge_offline_bg">#FFFEF2F2</color>
-    <color name="han_widget_badge_testing_bg">#FFE0F2FE</color>
 </resources>

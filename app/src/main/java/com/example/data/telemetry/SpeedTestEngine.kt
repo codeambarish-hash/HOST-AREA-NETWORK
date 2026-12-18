@@ -101,8 +101,8 @@ class SpeedTestEngine(
         }
 
         fun ensureTransportStable() {
-            if (initialTransport != null && currentTransportProvider != null) {
-                val now = currentTransportProvider()
+            if (initialTransport != null) {
+                val now = currentTransportProvider.invoke()
                 if (now == NetworkTransport.NONE || now != initialTransport) {
                     throw HanErrorException(
                         HanError.TestInterrupted(
@@ -317,12 +317,10 @@ class SpeedTestEngine(
                         false
                     } else {
                         anyConnectionSucceeded = true
-                        if (windowStartNs == null) {
-                            val now = System.nanoTime()
-                            windowStartNs = now
-                            intervalStartNs = now
+                        val winStart = windowStartNs ?: System.nanoTime().also {
+                            windowStartNs = it
+                            intervalStartNs = it
                         }
-                        val winStart = windowStartNs!!
 
                         connection.inputStream.use { input ->
                             while (true) {
@@ -469,10 +467,9 @@ class SpeedTestEngine(
 
                 val burstSucceeded = try {
                     val burstStartNs = System.nanoTime()
-                    if (windowStartNs == null) {
-                        windowStartNs = burstStartNs
+                    val winStart = windowStartNs ?: burstStartNs.also {
+                        windowStartNs = it
                     }
-                    val winStart = windowStartNs!!
 
                     var sent = 0L
                     var burstIntervalStartNs = burstStartNs

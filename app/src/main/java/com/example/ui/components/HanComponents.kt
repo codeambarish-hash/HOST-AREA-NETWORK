@@ -456,11 +456,13 @@ fun LiveSignalPointsChart(
             signalPoints.forEachIndexed { idx, pt ->
                 val value = if (pt.source == LivePointSource.FAILED_ATTEMPT) null else selector(pt)
                 if (value == null) {
-                    if (currentPath != null) {
+                    val activePath = currentPath
+                    val lastPt = lastPointOffset
+                    if (activePath != null) {
                         if (segmentCount >= 2) {
-                            drawPath(currentPath!!, color = color, style = Stroke(width = 5f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-                        } else if (lastPointOffset != null) {
-                            drawCircle(color = color, radius = 5f, center = lastPointOffset!!)
+                            drawPath(activePath, color = color, style = Stroke(width = 5f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                        } else if (lastPt != null) {
+                            drawCircle(color = color, radius = 5f, center = lastPt)
                         }
                     }
                     currentPath = null
@@ -468,20 +470,23 @@ fun LiveSignalPointsChart(
                     segmentCount = 0
                 } else {
                     val offset = Offset(idx * stepX, yForDbm(value))
-                    if (currentPath == null) {
+                    val activePath = currentPath
+                    if (activePath == null) {
                         currentPath = Path().apply { moveTo(offset.x, offset.y) }
                     } else {
-                        currentPath!!.lineTo(offset.x, offset.y)
+                        activePath.lineTo(offset.x, offset.y)
                     }
                     lastPointOffset = offset
                     segmentCount++
                 }
             }
-            if (currentPath != null) {
+            val remainingPath = currentPath
+            val remainingPt = lastPointOffset
+            if (remainingPath != null) {
                 if (segmentCount >= 2) {
-                    drawPath(currentPath!!, color = color, style = Stroke(width = 5f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-                } else if (lastPointOffset != null) {
-                    drawCircle(color = color, radius = 5f, center = lastPointOffset!!)
+                    drawPath(remainingPath, color = color, style = Stroke(width = 5f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                } else if (remainingPt != null) {
+                    drawCircle(color = color, radius = 5f, center = remainingPt)
                 }
             }
         }
@@ -567,24 +572,27 @@ fun ActiveSpeedPointsChart(
             speedPoints.forEachIndexed { idx, pt ->
                 val v = if (pt.source == LivePointSource.FAILED_ATTEMPT) null else selector(pt)
                 if (v == null) {
-                    if (path != null && segmentCount >= 2) {
-                        drawPath(path!!, color = color, style = Stroke(width = 5f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                    val activePath = path
+                    if (activePath != null && segmentCount >= 2) {
+                        drawPath(activePath, color = color, style = Stroke(width = 5f, cap = StrokeCap.Round, join = StrokeJoin.Round))
                     }
                     path = null
                     segmentCount = 0
                 } else {
                     val ptOffset = Offset(xForIndex(idx), yForMbps(v))
                     drawCircle(color = color, radius = 6f, center = ptOffset)
-                    if (path == null) {
+                    val activePath = path
+                    if (activePath == null) {
                         path = Path().apply { moveTo(ptOffset.x, ptOffset.y) }
                     } else {
-                        path!!.lineTo(ptOffset.x, ptOffset.y)
+                        activePath.lineTo(ptOffset.x, ptOffset.y)
                     }
                     segmentCount++
                 }
             }
-            if (path != null && segmentCount >= 2) {
-                drawPath(path!!, color = color, style = Stroke(width = 5f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            val remainingPath = path
+            if (remainingPath != null && segmentCount >= 2) {
+                drawPath(remainingPath, color = color, style = Stroke(width = 5f, cap = StrokeCap.Round, join = StrokeJoin.Round))
             }
         }
 

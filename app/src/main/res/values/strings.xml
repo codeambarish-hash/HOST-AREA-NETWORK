@@ -2,7 +2,6 @@
     <string name="app_name">HAN</string>
     <string name="nav_overview">Dashboard</string>
     <string name="nav_places">Places</string>
-    <string name="nav_speed_test">Speed Test</string>
     <string name="nav_diagnostics">Diagnose</string>
     <string name="nav_history">History</string>
     <string name="nav_settings">Settings</string>
