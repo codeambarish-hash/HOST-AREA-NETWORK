@@ -24,6 +24,9 @@ interface SignalDiagnosticDao {
     @Query("SELECT * FROM signal_diagnostics ORDER BY timestamp DESC, id DESC LIMIT 1")
     fun observeLatest(): Flow<SignalDiagnosticEntity?>
 
+    @Query("SELECT * FROM signal_diagnostics ORDER BY timestamp DESC, id DESC LIMIT 1")
+    suspend fun getLatestSnapshot(): SignalDiagnosticEntity?
+
     @Query(
         "SELECT * FROM signal_diagnostics " +
             "WHERE networkType = :networkType " +
@@ -58,6 +61,9 @@ interface SpeedTestDao {
 
     @Query("SELECT * FROM speed_tests ORDER BY timestamp DESC, id DESC LIMIT 1")
     fun observeLatest(): Flow<SpeedTestEntity?>
+
+    @Query("SELECT * FROM speed_tests ORDER BY timestamp DESC, id DESC LIMIT 1")
+    suspend fun getLatestSnapshot(): SpeedTestEntity?
 
     @Query("SELECT * FROM speed_tests ORDER BY timestamp DESC, id DESC")
     suspend fun getAllSnapshot(): List<SpeedTestEntity>

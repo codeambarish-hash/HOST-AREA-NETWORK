@@ -66,6 +66,7 @@ import com.example.ui.components.MetricStatusChip
 import com.example.ui.components.SignalFluctuation10MinChart
 import com.example.ui.components.SignalProgressBar
 import com.example.ui.components.StatusPillBadge
+import com.example.ui.components.WifiChannelInterferenceCard
 import com.example.ui.components.formatTimestamp
 import com.example.ui.components.qualityForegroundColor
 import com.example.ui.theme.HanMonoStyles
@@ -346,6 +347,14 @@ fun WifiAnalyzerScreen(
                         )
                     }
                 }
+            }
+
+            // Real-Time Wi-Fi Channel Interference Graph & Optimal Channel Recommendation
+            item {
+                WifiChannelInterferenceCard(
+                    snapshot = snapshot,
+                    onRefresh = onRefresh
+                )
             }
 
             item {

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Light theme widget palette matching HAN design system -->
+    <color name="han_widget_bg">#FFF4F8FF</color>
+    <color name="han_widget_bg_end">#FFE5EEFF</color>
+    <color name="han_widget_border">#FFBDD0EE</color>
+    <color name="han_widget_surface">#FFFFFFFF</color>
+    <color name="han_widget_surface_stroke">#FFD1DFF4</color>
+    <color name="han_widget_text_primary">#FF001D3F</color>
+    <color name="han_widget_text_secondary">#FF425E83</color>
+    <color name="han_widget_accent">#FF0051D5</color>
+    <color name="han_widget_accent_soft">#FFDBE6FF</color>
+    <color name="han_widget_on_accent">#FFFFFFFF</color>
+    <color name="han_widget_green">#FF047857</color>
+    <color name="han_widget_amber">#FFB45309</color>
+    <color name="han_widget_red">#FFBA1A1A</color>
+    <color name="han_widget_cyan">#FF0284C7</color>
+    <color name="han_widget_badge_online_bg">#FFECFDF5</color>
+    <color name="han_widget_badge_weak_bg">#FFFFFBEB</color>
+    <color name="han_widget_badge_offline_bg">#FFFEF2F2</color>
+    <color name="han_widget_badge_testing_bg">#FFE0F2FE</color>
+</resources>

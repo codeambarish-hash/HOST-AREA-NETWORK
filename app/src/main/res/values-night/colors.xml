@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dark theme widget palette matching HAN Deep Maritime Navy cockpit -->
+    <color name="han_widget_bg">#FF031427</color>
+    <color name="han_widget_bg_end">#FF0B2240</color>
+    <color name="han_widget_border">#FF1E3A5F</color>
+    <color name="han_widget_surface">#FF0E223D</color>
+    <color name="han_widget_surface_stroke">#FF203D64</color>
+    <color name="han_widget_text_primary">#FFFFFFFF</color>
+    <color name="han_widget_text_secondary">#FF9BB6DA</color>
+    <color name="han_widget_accent">#FF2563EB</color>
+    <color name="han_widget_accent_soft">#FF153461</color>
+    <color name="han_widget_on_accent">#FFFFFFFF</color>
+    <color name="han_widget_green">#FF34D399</color>
+    <color name="han_widget_amber">#FFFBBF24</color>
+    <color name="han_widget_red">#FFF87171</color>
+    <color name="han_widget_cyan">#FF38BDF8</color>
+    <color name="han_widget_badge_online_bg">#FF06372C</color>
+    <color name="han_widget_badge_weak_bg">#FF422806</color>
+    <color name="han_widget_badge_offline_bg">#FF451212</color>
+    <color name="han_widget_badge_testing_bg">#FF0C304E</color>
+</resources>

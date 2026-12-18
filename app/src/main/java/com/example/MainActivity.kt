@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -82,6 +83,7 @@ import com.example.data.local.SignalPlace
 import com.example.data.local.ThemeMode
 import com.example.ui.components.FeedbackType
 import com.example.ui.components.HanGlobalFeedbackHost
+import com.example.ui.components.HomeScreenWidgetsSheet
 import com.example.ui.components.PlaceDetailBottomSheet
 import com.example.ui.components.SaveCurrentMeasurementBottomSheet
 import com.example.ui.components.SaveOrEditPlaceBottomSheet
@@ -96,6 +98,8 @@ import com.example.ui.screens.WifiAnalyzerScreen
 import com.example.ui.theme.HanTheme
 import com.example.ui.theme.HanThemeExtras
 import com.example.ui.viewmodel.HanViewModel
+import com.example.widget.HanWidgetIntents
+import kotlinx.coroutines.flow.MutableStateFlow
 
 object HanRoutes {
     const val DASHBOARD = "dashboard"
@@ -125,12 +129,17 @@ private val PRIMARY_TABS = listOf(
 )
 
 class MainActivity : ComponentActivity() {
+
+    private val pendingDeepLink = MutableStateFlow<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        pendingDeepLink.value = intent?.getStringExtra(HanWidgetIntents.EXTRA_NAV_DESTINATION)
         enableEdgeToEdge()
         setContent {
             val viewModel: HanViewModel = viewModel()
             val settings by viewModel.settings.collectAsStateWithLifecycle()
+            val deepLink by pendingDeepLink.collectAsStateWithLifecycle()
             val systemDark = isSystemInDarkTheme()
             val isDark = when (settings.themeMode) {
                 ThemeMode.SYSTEM -> systemDark
@@ -154,8 +163,21 @@ class MainActivity : ComponentActivity() {
             }
 
             HanTheme(darkTheme = isDark) {
-                HanAppShell(viewModel = viewModel, isDark = isDark)
+                HanAppShell(
+                    viewModel = viewModel,
+                    isDark = isDark,
+                    deepLinkDestination = deepLink,
+                    onConsumeDeepLink = { pendingDeepLink.value = null }
+                )
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        intent.getStringExtra(HanWidgetIntents.EXTRA_NAV_DESTINATION)?.let { dest ->
+            pendingDeepLink.value = dest
         }
     }
 }
@@ -164,11 +186,40 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun HanAppShell(
     viewModel: HanViewModel,
-    isDark: Boolean
+    isDark: Boolean,
+    deepLinkDestination: String? = null,
+    onConsumeDeepLink: () -> Unit = {}
 ) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route ?: HanRoutes.DASHBOARD
+
+    LaunchedEffect(deepLinkDestination) {
+        when (deepLinkDestination) {
+            HanWidgetIntents.DEST_DASHBOARD -> {
+                navController.navigate(HanRoutes.DASHBOARD) {
+                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                    launchSingleTop = true
+                    restoreState = true
+                }
+                onConsumeDeepLink()
+            }
+            HanWidgetIntents.DEST_WIFI -> {
+                navController.navigate(HanRoutes.WIFI) { launchSingleTop = true }
+                onConsumeDeepLink()
+            }
+            HanWidgetIntents.DEST_HISTORY -> {
+                navController.navigate(HanRoutes.HISTORY) {
+                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                    launchSingleTop = true
+                    restoreState = true
+                }
+                onConsumeDeepLink()
+            }
+            null -> Unit
+            else -> onConsumeDeepLink()
+        }
+    }
 
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val snapshot by viewModel.snapshot.collectAsStateWithLifecycle()
@@ -207,6 +258,7 @@ private fun HanAppShell(
     var showSaveSheet by remember { mutableStateOf(false) }
     var showSaveCurrentMeasurementSheet by remember { mutableStateOf(false) }
     var showOptimizeConfirmDialog by remember { mutableStateOf(false) }
+    var showWidgetsSheet by remember { mutableStateOf(false) }
     var editingPlace by remember { mutableStateOf<SignalPlace?>(null) }
     var inspectedPlaceId by remember { mutableStateOf<String?>(null) }
 
@@ -511,7 +563,8 @@ private fun HanAppShell(
                             onOpenPlaces = { navigateTopLevel(HanRoutes.PLACES) },
                             onOpenHistory = { navigateTopLevel(HanRoutes.HISTORY) },
                             onOpenWifi = { navigateSecondary(HanRoutes.WIFI) },
-                            onOpenMobile = { navigateSecondary(HanRoutes.MOBILE) }
+                            onOpenMobile = { navigateSecondary(HanRoutes.MOBILE) },
+                            onOpenWidgets = { showWidgetsSheet = true }
                         )
                     }
                     composable(HanRoutes.PLACES) {
@@ -641,6 +694,13 @@ private fun HanAppShell(
                 viewModel.runNetworkOptimization()
             },
             onDismiss = { showOptimizeConfirmDialog = false }
+        )
+    }
+
+    if (showWidgetsSheet) {
+        HomeScreenWidgetsSheet(
+            onDismiss = { showWidgetsSheet = false },
+            onShowFeedback = { msg, type -> viewModel.showFeedback(msg, type) }
         )
     }
 

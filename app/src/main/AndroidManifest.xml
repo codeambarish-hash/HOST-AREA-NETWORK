@@ -8,6 +8,10 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission
         android:name="android.permission.NEARBY_WIFI_DEVICES"
         android:usesPermissionFlags="neverForLocation"
@@ -23,11 +27,83 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTop"
             android:theme="@style/Theme.HAN">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- HAN Mini Home Screen Widget -->
+        <receiver
+            android:name=".widget.HanMiniWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_mini_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/han_mini_widget_info" />
+        </receiver>
+
+        <!-- HAN Network Monitor Home Screen Widget -->
+        <receiver
+            android:name=".widget.HanNetworkMonitorWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_monitor_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/han_network_monitor_widget_info" />
+        </receiver>
+
+        <!-- HAN Speed Test Home Screen Widget -->
+        <receiver
+            android:name=".widget.HanSpeedTestWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_speed_test_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/han_speed_test_widget_info" />
+        </receiver>
+
+        <!-- HAN Speedometer Home Screen Widget -->
+        <receiver
+            android:name=".widget.HanSpeedometerWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_speedometer_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/han_speedometer_widget_info" />
+        </receiver>
+
+        <!-- Widget Refresh, Boot & Package Update Receiver -->
+        <receiver
+            android:name=".widget.HanWidgetSystemReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="com.example.han.widget.ACTION_REFRESH" />
+                <action android:name="com.example.han.widget.ACTION_START_SPEED_TEST" />
+                <action android:name="com.example.han.widget.ACTION_WIDGET_PINNED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Short-lived foreground service for widget-triggered 8s DL + 8s UL speed test -->
+        <service
+            android:name=".widget.HanSpeedTestWidgetService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
     </application>
 </manifest>

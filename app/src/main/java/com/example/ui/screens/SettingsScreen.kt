@@ -59,6 +59,7 @@ import com.example.data.telemetry.MonitoringConfig
 import com.example.ui.components.FeedbackType
 import com.example.ui.components.HanCard
 import com.example.ui.components.HanCompanyFooter
+import com.example.ui.components.HomeScreenWidgetsCard
 import com.example.ui.theme.HanThemeExtras
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -199,6 +200,11 @@ fun SettingsScreen(
                         }
                     }
                 }
+            }
+
+            // Home Screen Widgets (one-tap native pinning)
+            item {
+                HomeScreenWidgetsCard(onShowFeedback = onShowFeedback)
             }
 
             // Spec Section 26: Live Monitoring & Data-Use Protection

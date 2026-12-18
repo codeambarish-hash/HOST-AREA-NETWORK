@@ -68,6 +68,7 @@ import com.example.ui.components.HanCard
 import com.example.ui.components.HanCompanyFooter
 import com.example.ui.components.HanMetricTile
 import com.example.ui.components.KeyValueMetricRow
+import com.example.ui.components.SpeedTestPerformanceAnalyticsCard
 import com.example.ui.components.StatusPillBadge
 import com.example.ui.components.formatSpeedValue
 import com.example.ui.components.formatSpeedWithUnit
@@ -114,6 +115,7 @@ fun TestHistoryScreen(
     val scope = rememberCoroutineScope()
 
     var inspectedDiagnostic by remember { mutableStateOf<SignalDiagnosticEntity?>(null) }
+    var inspectedSpeedTest by remember { mutableStateOf<SpeedTestEntity?>(null) }
     var pendingDeleteAction by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
     var showClearAllDialog by remember { mutableStateOf(false) }
     var showCustomDateDialog by remember { mutableStateOf(false) }
@@ -349,6 +351,16 @@ fun TestHistoryScreen(
                 }
             }
 
+            // 3b. Graphical Speed Test Performance Statistics (Compose Canvas)
+            if (showSpeedTests) {
+                item {
+                    SpeedTestPerformanceAnalyticsCard(
+                        speedTests = speedTests,
+                        speedUnit = speedUnit
+                    )
+                }
+            }
+
             if (!hasAnyVisible) {
                 item {
                     HanCard {
@@ -401,10 +413,10 @@ fun TestHistoryScreen(
                 }
 
                 // 5. Dedicated Speed Test History Cards (when viewing Speed Tests or All)
-                if (showSpeedTests && speedTests.isNotEmpty() && categoryFilter == HistoryCategoryFilter.SPEED_TESTS) {
+                if (showSpeedTests && speedTests.isNotEmpty()) {
                     item {
                         Text(
-                            text = "8-Second Speed Tests (${speedTests.size})",
+                            text = "Speed Test Runs (${speedTests.size})",
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -413,6 +425,7 @@ fun TestHistoryScreen(
                         SpeedTestHistoryCard(
                             entity = test,
                             speedUnit = speedUnit,
+                            onClick = { inspectedSpeedTest = test },
                             onDelete = {
                                 if (confirmBeforeDelete) {
                                     pendingDeleteAction = "Delete speed test record?" to { onDeleteSpeedTest(test.id) }
@@ -467,6 +480,18 @@ fun TestHistoryScreen(
             onDelete = {
                 onDeleteDiagnostic(diag.id)
                 inspectedDiagnostic = null
+            }
+        )
+    }
+
+    inspectedSpeedTest?.let { test ->
+        SpeedTestDetailSheet(
+            entity = test,
+            speedUnit = speedUnit,
+            onDismiss = { inspectedSpeedTest = null },
+            onDelete = {
+                onDeleteSpeedTest(test.id)
+                inspectedSpeedTest = null
             }
         )
     }
@@ -647,10 +672,15 @@ private fun DiagnosticHistoryCard(
 private fun SpeedTestHistoryCard(
     entity: SpeedTestEntity,
     speedUnit: SpeedUnit,
+    onClick: () -> Unit,
     onDelete: () -> Unit
 ) {
     val isSuccess = entity.testStatus.startsWith("COMPLETED", ignoreCase = true)
-    HanCard(modifier = Modifier.testTag("history_speed_${entity.id}")) {
+    HanCard(
+        modifier = Modifier
+            .testTag("history_speed_${entity.id}")
+            .clickable(onClick = onClick)
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -847,6 +877,79 @@ private fun SignalDiagnosticDetailSheet(
             KeyValueMetricRow("Ping", record.pingMs?.let { "${String.format(Locale.US, "%.1f", it)} ms" } ?: "Not measured")
             KeyValueMetricRow("Jitter", record.jitterMs?.let { "${String.format(Locale.US, "%.1f", it)} ms" } ?: "Not measured")
             KeyValueMetricRow("Packet Loss", record.packetLossPercentage?.let { "${String.format(Locale.US, "%.1f", it)}%" } ?: "Not measured")
+
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onDelete,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
+                    modifier = Modifier.weight(1f).height(48.dp)
+                ) {
+                    Icon(Icons.Filled.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+                OutlinedButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f).height(48.dp)
+                ) {
+                    Text("Close")
+                }
+            }
+            Spacer(modifier = Modifier.height(16.dp))
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SpeedTestDetailSheet(
+    entity: SpeedTestEntity,
+    speedUnit: SpeedUnit,
+    onDismiss: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val isSuccess = entity.testStatus.startsWith("COMPLETED", ignoreCase = true)
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Speed Test #${entity.id}",
+                    style = MaterialTheme.typography.headlineSmall
+                )
+                StatusPillBadge(
+                    label = if (isSuccess) "Completed" else "Failed",
+                    quality = if (isSuccess) SignalQuality.GOOD else SignalQuality.POOR
+                )
+            }
+            Text(
+                text = formatTimestampFull(entity.timestamp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            HorizontalDivider()
+            KeyValueMetricRow("Network Type", entity.networkType)
+            KeyValueMetricRow("Download Average", entity.downloadAverageMbps?.let { formatSpeedWithUnit(it, speedUnit) } ?: "Unavailable")
+            KeyValueMetricRow("Upload Average", entity.uploadAverageMbps?.let { formatSpeedWithUnit(it, speedUnit) } ?: "Unavailable")
+            KeyValueMetricRow("Download Window", "${String.format(Locale.US, "%.1f", entity.downloadDurationSeconds)} s")
+            KeyValueMetricRow("Upload Window", "${String.format(Locale.US, "%.1f", entity.uploadDurationSeconds)} s")
+            KeyValueMetricRow("Ping", entity.pingMs?.let { "${String.format(Locale.US, "%.1f", it)} ms" } ?: "Not measured")
+            KeyValueMetricRow("Jitter", entity.jitterMs?.let { "${String.format(Locale.US, "%.1f", it)} ms" } ?: "Not measured")
+            KeyValueMetricRow("Endpoint", entity.testEndpoint)
+            KeyValueMetricRow("Status", entity.testStatus)
 
             Spacer(modifier = Modifier.height(6.dp))
             Row(

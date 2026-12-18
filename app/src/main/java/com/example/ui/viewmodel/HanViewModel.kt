@@ -48,6 +48,7 @@ import com.example.data.telemetry.toUserVisibleError
 import com.example.ui.components.FeedbackType
 import com.example.ui.components.HanFeedbackManager
 import com.example.ui.components.HanFeedbackMessage
+import com.example.widget.HanWidgetUpdater
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -480,6 +481,9 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
                                 )
                             )
                         }
+                        runCatching {
+                            HanWidgetUpdater.updateAllWidgets(getApplication())
+                        }
                     }
                 }
         }
@@ -539,6 +543,7 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
         lastManualRefreshMillis = now
         viewModelScope.launch(Dispatchers.IO) {
             liveController.refreshNow()
+            runCatching { HanWidgetUpdater.updateAllWidgets(getApplication(), measureFreshDelta = force) }
             if (force) {
                 val alert = NetworkStatusNotificationTracker.evaluateGeneralRefresh(snapshot.value)
                 feedbackManager.show(alert.message, alert.type)
@@ -817,6 +822,7 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
                         capturedAtMillis = now
                     )
                     repository.appendMeasurement(record)
+                    runCatching { HanWidgetUpdater.updateAllWidgets(getApplication(), overrideStatusMessage = "Test completed") }
                     if (targetPlace != null) {
                         feedbackManager.showSuccess("Result saved")
                     } else {

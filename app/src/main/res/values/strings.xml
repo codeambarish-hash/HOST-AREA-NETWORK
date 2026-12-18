@@ -22,4 +22,15 @@
     <string name="cd_close_sheet">Close sheet</string>
     <string name="cd_search_places">Search saved places</string>
     <string name="unavailable_on_device">Unavailable on this device</string>
+    <string name="widget_mini_label">HAN Mini</string>
+    <string name="widget_mini_description">Compact connection status, live traffic rate, and signal strength.</string>
+    <string name="widget_monitor_label">HAN Network Monitor</string>
+    <string name="widget_monitor_description">Live device traffic, Wi-Fi and cellular signal, recent ping, and quick actions.</string>
+    <string name="widget_speed_test_label">HAN Speed Test</string>
+    <string name="widget_speed_test_description">Last speed test averages with one-tap 8s download and 8s upload testing.</string>
+    <string name="widget_speedometer_label">HAN Speedometer</string>
+    <string name="widget_speedometer_description">Motorcycle-style digital dial displaying real measured download traffic rate.</string>
+    <string name="widget_cd_refresh">Refresh network status</string>
+    <string name="widget_cd_history">Open speed test history</string>
+    <string name="widget_cd_speedometer">Live network traffic speedometer gauge</string>
 </resources>
