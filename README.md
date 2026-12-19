@@ -152,24 +152,6 @@ HAN
 
 ---
 
-## 📱 Application Screenshots
-
-Add your actual application screenshots below.
-
-| Dashboard                          | Wi-Fi Analyzer                 |
-| ---------------------------------- | ------------------------------ |
-| \<!-- Add dashboard screenshot --> | \<!-- Add Wi-Fi screenshot --> |
-
-| Speed Test                          | Network Diagnostics                  |
-| ----------------------------------- | ------------------------------------ |
-| \<!-- Add speed test screenshot --> | \<!-- Add diagnostics screenshot --> |
-
-| My Signal Places                | History                          |
-| ------------------------------- | -------------------------------- |
-| \<!-- Add places screenshot --> | \<!-- Add history screenshot --> |
-
----
-
 ## ⚙️ Installation
 
 ### Option 1 – Download Release
