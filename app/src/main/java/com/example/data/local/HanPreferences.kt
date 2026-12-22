@@ -27,7 +27,11 @@ data class HanSettings(
     val allowOptionalGpsCapture: Boolean = false,
     val defaultPingHost: String = "1.1.1.1",
     val onboardingDismissed: Boolean = false,
-    val monitoringConfig: MonitoringConfig = MonitoringConfig()
+    val monitoringConfig: MonitoringConfig = MonitoringConfig(),
+    val backgroundMonitoringEnabled: Boolean = false,
+    val foregroundTrafficIntervalSec: Int = 2,
+    val backgroundTrafficIntervalSec: Int = 5,
+    val networkAlertsEnabled: Boolean = true
 )
 
 class HanPreferencesRepository(private val context: Context) {
@@ -56,6 +60,11 @@ class HanPreferencesRepository(private val context: Context) {
         val MON_LOW_BATTERY_THRESHOLD = intPreferencesKey("mon_low_battery_threshold")
         val MON_RETAIN_POINTS = intPreferencesKey("mon_retain_points")
         val MON_DATA_USE_ACCEPTED = booleanPreferencesKey("mon_data_use_accepted")
+        // Phase 1 real-time monitoring preferences
+        val P1_BACKGROUND_ENABLED = booleanPreferencesKey("p1_background_monitoring_enabled")
+        val P1_FG_INTERVAL_SEC = intPreferencesKey("p1_fg_traffic_interval_sec")
+        val P1_BG_INTERVAL_SEC = intPreferencesKey("p1_bg_traffic_interval_sec")
+        val P1_NETWORK_ALERTS = booleanPreferencesKey("p1_network_alerts_enabled")
     }
 
     val settingsFlow: Flow<HanSettings> = context.hanDataStore.data.map { prefs ->
@@ -93,7 +102,11 @@ class HanPreferencesRepository(private val context: Context) {
             allowOptionalGpsCapture = prefs[Keys.ALLOW_OPTIONAL_GPS] ?: false,
             defaultPingHost = prefs[Keys.DEFAULT_PING_HOST] ?: "1.1.1.1",
             onboardingDismissed = prefs[Keys.ONBOARDING_DISMISSED] ?: false,
-            monitoringConfig = monConfig
+            monitoringConfig = monConfig,
+            backgroundMonitoringEnabled = prefs[Keys.P1_BACKGROUND_ENABLED] ?: false,
+            foregroundTrafficIntervalSec = (prefs[Keys.P1_FG_INTERVAL_SEC] ?: 2).coerceIn(1, 2),
+            backgroundTrafficIntervalSec = (prefs[Keys.P1_BG_INTERVAL_SEC] ?: 5).coerceIn(5, 10),
+            networkAlertsEnabled = prefs[Keys.P1_NETWORK_ALERTS] ?: true
         )
     }
 
@@ -132,6 +145,22 @@ class HanPreferencesRepository(private val context: Context) {
 
     suspend fun setOnboardingDismissed(dismissed: Boolean) {
         context.hanDataStore.edit { it[Keys.ONBOARDING_DISMISSED] = dismissed }
+    }
+
+    suspend fun setBackgroundMonitoringEnabled(enabled: Boolean) {
+        context.hanDataStore.edit { it[Keys.P1_BACKGROUND_ENABLED] = enabled }
+    }
+
+    suspend fun setForegroundTrafficIntervalSec(seconds: Int) {
+        context.hanDataStore.edit { it[Keys.P1_FG_INTERVAL_SEC] = seconds.coerceIn(1, 2) }
+    }
+
+    suspend fun setBackgroundTrafficIntervalSec(seconds: Int) {
+        context.hanDataStore.edit { it[Keys.P1_BG_INTERVAL_SEC] = seconds.coerceIn(5, 10) }
+    }
+
+    suspend fun setNetworkAlertsEnabled(enabled: Boolean) {
+        context.hanDataStore.edit { it[Keys.P1_NETWORK_ALERTS] = enabled }
     }
 
     suspend fun updateMonitoringConfig(config: MonitoringConfig) {

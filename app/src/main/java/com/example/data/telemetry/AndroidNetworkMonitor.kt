@@ -36,6 +36,15 @@ import androidx.core.content.ContextCompat
 import com.example.data.local.MetricSource
 import com.example.data.local.MetricStatus
 import com.example.data.local.NetworkTransport
+import com.example.monitoring.cellular.CellularGeneration
+import com.example.monitoring.cellular.CellularMetricsParser
+import com.example.monitoring.cellular.CellularMetricsParser.mergeGsm
+import com.example.monitoring.cellular.CellularMetricsParser.mergeLte
+import com.example.monitoring.cellular.CellularMetricsParser.mergeNr
+import com.example.monitoring.cellular.CellularMetricsParser.mergeWcdma
+import com.example.monitoring.cellular.ParsedCellularMetrics
+import com.example.monitoring.cellular.SimSubscriptionSummary
+import com.example.monitoring.wifi.WifiChannelMapper
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -51,6 +60,9 @@ class AndroidNetworkMonitor(private val context: Context) {
         context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
     private val telephonyManager =
         context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
+
+    @Volatile
+    private var lastOverrideNetworkType: Int? = null
 
     fun hasFineLocationPermission(): Boolean =
         ContextCompat.checkSelfPermission(
@@ -202,6 +214,9 @@ class AndroidNetworkMonitor(private val context: Context) {
                 }
 
                 override fun onDisplayInfoChanged(telephonyDisplayInfo: TelephonyDisplayInfo) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        lastOverrideNetworkType = telephonyDisplayInfo.overrideNetworkType
+                    }
                     trySend(Unit)
                 }
 
@@ -290,16 +305,25 @@ class AndroidNetworkMonitor(private val context: Context) {
         }
         val wifiRssi = extractWifiRssi(capabilities, wifiInfo)
         val wifiFreq = wifiInfo?.frequency?.takeIf { it > 0 }
-        val wifiBand = wifiFreq?.let { frequencyToBand(it) }
-        val wifiChannel = wifiFreq?.let { frequencyToChannel(it) }?.takeIf { it > 0 }
+        val wifiBand = WifiChannelMapper.frequencyToBand(wifiFreq)
+        val wifiChannel = WifiChannelMapper.frequencyToChannel(wifiFreq)
         val wifiStandard = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && wifiInfo != null) {
-            wifiStandardLabel(wifiInfo.wifiStandard)
+            WifiChannelMapper.standardLabel(wifiInfo.wifiStandard, wifiFreq)
         } else if (isWifi) {
             "Wi-Fi"
         } else {
             null
         }
         val wifiLinkSpeed = wifiInfo?.linkSpeed?.takeIf { it > 0 }
+        val wifiRxLinkSpeed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && wifiInfo != null) {
+            wifiInfo.rxLinkSpeedMbps.takeIf { it > 0 }
+        } else null
+        val wifiTxLinkSpeed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && wifiInfo != null) {
+            wifiInfo.txLinkSpeedMbps.takeIf { it > 0 }
+        } else null
+        val wifiSecurityType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && wifiInfo != null) {
+            WifiChannelMapper.securityTypeLabel(runCatching { wifiInfo.currentSecurityType }.getOrNull())
+        } else null
         val wifiBssid = wifiInfo?.bssid?.takeIf {
             it.isNotBlank() && it != "02:00:00:00:00:00"
         }
@@ -379,11 +403,17 @@ class AndroidNetworkMonitor(private val context: Context) {
             wifiBand = wifiBand,
             wifiStandard = wifiStandard,
             wifiLinkSpeedMbps = wifiLinkSpeed,
+            wifiRxLinkSpeedMbps = wifiRxLinkSpeed,
+            wifiTxLinkSpeedMbps = wifiTxLinkSpeed,
+            wifiSecurityType = wifiSecurityType,
             wifiStatus = wifiStatus,
             wifiSource = MetricSource.ANDROID_WIFI_API,
             wifiExplanation = wifiExplanation,
             cellularAvailable = cellularData.available,
             cellularState = cellularData.state,
+            cellularGeneration = cellularData.generation,
+            cellularServiceStateLabel = cellularData.serviceStateLabel,
+            cellularIsRoaming = cellularData.isRoaming,
             cellularCarrier = cellularData.carrier,
             cellularSimSlot = cellularData.simSlot,
             cellularType = cellularData.networkType,
@@ -391,10 +421,23 @@ class AndroidNetworkMonitor(private val context: Context) {
             cellularGenericDbm = cellularData.genericDbm,
             lteRsrpDbm = cellularData.lteRsrpDbm,
             lteRsrqDb = cellularData.lteRsrqDb,
+            lteRssiDbm = cellularData.lteRssiDbm,
             lteRssnrDb = cellularData.lteRssnrDb,
+            lteTimingAdvance = cellularData.lteTimingAdvance,
+            lteLevel = cellularData.lteLevel,
             nrSsRsrpDbm = cellularData.nrSsRsrpDbm,
             nrSsRsrqDb = cellularData.nrSsRsrqDb,
             nrSsSinrDb = cellularData.nrSsSinrDb,
+            nrLevel = cellularData.nrLevel,
+            gsmDbm = cellularData.gsmDbm,
+            gsmAsu = cellularData.gsmAsu,
+            gsmLevel = cellularData.gsmLevel,
+            gsmBitErrorRate = cellularData.gsmBitErrorRate,
+            wcdmaDbm = cellularData.wcdmaDbm,
+            wcdmaAsu = cellularData.wcdmaAsu,
+            wcdmaLevel = cellularData.wcdmaLevel,
+            wcdmaEcNoDb = cellularData.wcdmaEcNoDb,
+            activeSimSubscriptions = cellularData.activeSubscriptions,
             cellularAsu = cellularData.asuLevel,
             cellularStatus = cellularData.status,
             cellularSource = MetricSource.ANDROID_TELEPHONY_API,
@@ -430,6 +473,9 @@ class AndroidNetworkMonitor(private val context: Context) {
     private data class CellularCapture(
         val available: Boolean,
         val state: CellularRadioState,
+        val generation: CellularGeneration = CellularGeneration.UNKNOWN,
+        val serviceStateLabel: String = "Unknown",
+        val isRoaming: Boolean? = null,
         val carrier: String?,
         val simSlot: Int?,
         val networkType: String?,
@@ -437,10 +483,23 @@ class AndroidNetworkMonitor(private val context: Context) {
         val genericDbm: Int?,
         val lteRsrpDbm: Int?,
         val lteRsrqDb: Int?,
+        val lteRssiDbm: Int? = null,
         val lteRssnrDb: Int?,
+        val lteTimingAdvance: Int? = null,
+        val lteLevel: Int? = null,
         val nrSsRsrpDbm: Int?,
         val nrSsRsrqDb: Int?,
         val nrSsSinrDb: Int?,
+        val nrLevel: Int? = null,
+        val gsmDbm: Int? = null,
+        val gsmAsu: Int? = null,
+        val gsmLevel: Int? = null,
+        val gsmBitErrorRate: Int? = null,
+        val wcdmaDbm: Int? = null,
+        val wcdmaAsu: Int? = null,
+        val wcdmaLevel: Int? = null,
+        val wcdmaEcNoDb: Int? = null,
+        val activeSubscriptions: List<SimSubscriptionSummary> = emptyList(),
         val asuLevel: Int?,
         val status: MetricStatus,
         val isOutOfService: Boolean = false,
@@ -509,23 +568,20 @@ class AndroidNetworkMonitor(private val context: Context) {
             }.getOrNull()
         } else null
 
-        val networkType = if (phoneStateGranted) {
-            runCatching {
-                cellularTypeLabel(tm.dataNetworkType)
-            }.getOrNull()
+        val rawNetworkTypeInt = if (phoneStateGranted) {
+            runCatching { tm.dataNetworkType }.getOrNull()
         } else null
+        val networkType = rawNetworkTypeInt?.let { cellularTypeLabel(it) }
+
+        val activeSubs = CellularMetricsParser.readActiveSubscriptions(context, phoneStateGranted)
+        val defaultDataSub = activeSubs.firstOrNull { it.isDefaultDataSim }
 
         var genericDbm: Int? = null
         var signalLevel: Int? = null
         var asuLevel: Int? = null
-        var lteRsrp: Int? = null
-        var lteRsrq: Int? = null
-        var lteRssnr: Int? = null
-        var nrSsRsrp: Int? = null
-        var nrSsRsrq: Int? = null
-        var nrSsSinr: Int? = null
+        var parsed = ParsedCellularMetrics()
 
-        // 1. Inspect SignalStrength API (API 29+) — separates LTE and NR cleanly
+        // 1. Inspect SignalStrength API (API 29+) — cleanly separates NR / LTE / WCDMA / GSM
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val ss = runCatching { tm.signalStrength }.getOrNull()
             if (ss != null) {
@@ -533,16 +589,30 @@ class AndroidNetworkMonitor(private val context: Context) {
                 ss.cellSignalStrengths.forEach { css ->
                     when (css) {
                         is CellSignalStrengthNr -> {
-                            css.ssRsrp.takeIf { it != CellInfo.UNAVAILABLE && it in -156..-31 }?.let { nrSsRsrp = it }
-                            css.ssRsrq.takeIf { it != CellInfo.UNAVAILABLE && it in -43..20 }?.let { nrSsRsrq = it }
-                            css.ssSinr.takeIf { it != CellInfo.UNAVAILABLE && it in -23..40 }?.let { nrSsSinr = it }
+                            parsed = parsed.mergeNr(css)
                             css.asuLevel.takeIf { it != CellInfo.UNAVAILABLE && it in 0..97 }?.let { asuLevel = it }
                         }
                         is CellSignalStrengthLte -> {
-                            css.rsrp.takeIf { it != CellInfo.UNAVAILABLE && it in -140..-43 }?.let { lteRsrp = it }
-                            css.rsrq.takeIf { it != CellInfo.UNAVAILABLE && it in -34..3 }?.let { lteRsrq = it }
-                            css.rssnr.takeIf { it != CellInfo.UNAVAILABLE && it in -20..30 }?.let { lteRssnr = it }
+                            parsed = parsed.mergeLte(css)
                             css.asuLevel.takeIf { it != CellInfo.UNAVAILABLE && it in 0..97 }?.let { asuLevel = it }
+                        }
+                        is android.telephony.CellSignalStrengthWcdma -> {
+                            parsed = parsed.mergeWcdma(css)
+                            css.asuLevel.takeIf { it != CellInfo.UNAVAILABLE && it in 0..97 }?.let {
+                                if (asuLevel == null) asuLevel = it
+                            }
+                            css.dbm.takeIf { it != CellInfo.UNAVAILABLE && it in -120..-24 }?.let {
+                                if (genericDbm == null) genericDbm = it
+                            }
+                        }
+                        is android.telephony.CellSignalStrengthGsm -> {
+                            parsed = parsed.mergeGsm(css)
+                            css.asuLevel.takeIf { it != CellInfo.UNAVAILABLE && it in 0..31 }?.let {
+                                if (asuLevel == null) asuLevel = it
+                            }
+                            css.dbm.takeIf { it != CellInfo.UNAVAILABLE && it in -113..-51 }?.let {
+                                if (genericDbm == null) genericDbm = it
+                            }
                         }
                         else -> {
                             css.dbm.takeIf { it != CellInfo.UNAVAILABLE && it in -140..-30 }?.let {
@@ -561,27 +631,19 @@ class AndroidNetworkMonitor(private val context: Context) {
         if (locationGranted) {
             val cellInfos = runCatching { tm.allCellInfo ?: emptyList() }.getOrDefault(emptyList())
             val registered = cellInfos.filter { it.isRegistered }
-            registered.forEach { info ->
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && info is CellInfoNr) {
-                    val css = info.cellSignalStrength as? CellSignalStrengthNr
-                    if (css != null) {
-                        if (nrSsRsrp == null) css.ssRsrp.takeIf { it != CellInfo.UNAVAILABLE && it in -156..-31 }?.let { nrSsRsrp = it }
-                        if (nrSsRsrq == null) css.ssRsrq.takeIf { it != CellInfo.UNAVAILABLE && it in -43..20 }?.let { nrSsRsrq = it }
-                        if (nrSsSinr == null) css.ssSinr.takeIf { it != CellInfo.UNAVAILABLE && it in -23..40 }?.let { nrSsSinr = it }
-                    }
-                } else if (info is CellInfoLte) {
-                    val css = info.cellSignalStrength
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        if (lteRsrp == null) css.rsrp.takeIf { it in -140..-43 }?.let { lteRsrp = it }
-                        if (lteRsrq == null) css.rsrq.takeIf { it in -34..3 }?.let { lteRsrq = it }
-                        if (lteRssnr == null) css.rssnr.takeIf { it in -20..30 }?.let { lteRssnr = it }
-                    }
-                }
-            }
+            parsed = CellularMetricsParser.parseFromCellInfos(registered, parsed)
         }
 
-        val hasTechSpecific = nrSsRsrp != null || lteRsrp != null
-        val hasAnySignal = hasTechSpecific || genericDbm != null || signalLevel != null
+        val generation = CellularMetricsParser.classifyGeneration(
+            dataNetworkType = rawNetworkTypeInt,
+            overrideNetworkType = lastOverrideNetworkType,
+            hasNrMetrics = parsed.nrSsRsrpDbm != null,
+            hasLteMetrics = parsed.lteRsrpDbm != null
+        )
+
+        val hasTechSpecific = parsed.nrSsRsrpDbm != null || parsed.lteRsrpDbm != null
+        val hasAnySignal = hasTechSpecific || parsed.wcdmaDbm != null || parsed.gsmDbm != null ||
+            genericDbm != null || signalLevel != null
 
         val (state, status) = when {
             !phoneStateGranted && !locationGranted && !hasAnySignal -> {
@@ -603,26 +665,47 @@ class AndroidNetworkMonitor(private val context: Context) {
         ) {
             runCatching { tm.serviceState }.getOrNull()
         } else null
+        val serviceStateLabel = CellularMetricsParser.serviceStateLabel(serviceState?.state)
+        val isRoaming = serviceState?.roaming
         val isOutOfService = serviceState?.state == ServiceState.STATE_OUT_OF_SERVICE ||
             serviceState?.state == ServiceState.STATE_EMERGENCY_ONLY
         val isSearching = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && serviceState != null) {
             runCatching { serviceState.isSearching }.getOrDefault(false)
         } else false
 
+        val resolvedCarrier = carrier ?: defaultDataSub?.carrierName?.takeIf { it != "Unknown carrier" }
+        val resolvedSimSlot = simSlot ?: defaultDataSub?.let { it.slotIndex + 1 }
+
         return CellularCapture(
-            available = (isCellularActive || carrier != null || hasAnySignal) && !isOutOfService,
+            available = (isCellularActive || resolvedCarrier != null || hasAnySignal) && !isOutOfService,
             state = state,
-            carrier = carrier,
-            simSlot = simSlot,
+            generation = generation,
+            serviceStateLabel = serviceStateLabel,
+            isRoaming = isRoaming,
+            carrier = resolvedCarrier,
+            simSlot = resolvedSimSlot,
             networkType = networkType,
             signalLevel = signalLevel,
             genericDbm = genericDbm,
-            lteRsrpDbm = lteRsrp,
-            lteRsrqDb = lteRsrq,
-            lteRssnrDb = lteRssnr,
-            nrSsRsrpDbm = nrSsRsrp,
-            nrSsRsrqDb = nrSsRsrq,
-            nrSsSinrDb = nrSsSinr,
+            lteRsrpDbm = parsed.lteRsrpDbm,
+            lteRsrqDb = parsed.lteRsrqDb,
+            lteRssiDbm = parsed.lteRssiDbm,
+            lteRssnrDb = parsed.lteRssnrDb,
+            lteTimingAdvance = parsed.lteTimingAdvance,
+            lteLevel = parsed.lteLevel,
+            nrSsRsrpDbm = parsed.nrSsRsrpDbm,
+            nrSsRsrqDb = parsed.nrSsRsrqDb,
+            nrSsSinrDb = parsed.nrSsSinrDb,
+            nrLevel = parsed.nrLevel,
+            gsmDbm = parsed.gsmDbm,
+            gsmAsu = parsed.gsmAsu,
+            gsmLevel = parsed.gsmLevel,
+            gsmBitErrorRate = parsed.gsmBitErrorRate,
+            wcdmaDbm = parsed.wcdmaDbm,
+            wcdmaAsu = parsed.wcdmaAsu,
+            wcdmaLevel = parsed.wcdmaLevel,
+            wcdmaEcNoDb = parsed.wcdmaEcNoDb,
+            activeSubscriptions = activeSubs,
             asuLevel = asuLevel,
             status = status,
             isOutOfService = isOutOfService,
@@ -671,35 +754,11 @@ class AndroidNetworkMonitor(private val context: Context) {
                     bssid = sr.BSSID ?: "",
                     rssiDbm = sr.level,
                     frequencyMhz = sr.frequency,
-                    channel = frequencyToChannel(sr.frequency),
-                    band = frequencyToBand(sr.frequency),
+                    channel = WifiChannelMapper.frequencyToChannel(sr.frequency) ?: 0,
+                    band = WifiChannelMapper.frequencyToBand(sr.frequency) ?: "${sr.frequency} MHz",
                     capabilities = sr.capabilities ?: ""
                 )
             }
-    }
-
-    private fun frequencyToBand(freqMhz: Int): String = when {
-        freqMhz in 2400..2500 -> "2.4 GHz"
-        freqMhz in 4900..5900 -> "5 GHz"
-        freqMhz >= 5925 -> "6 GHz"
-        else -> "$freqMhz MHz"
-    }
-
-    private fun frequencyToChannel(freqMhz: Int): Int = when {
-        freqMhz == 2484 -> 14
-        freqMhz in 2412..2472 -> (freqMhz - 2407) / 5
-        freqMhz in 5170..5825 -> (freqMhz - 5000) / 5
-        freqMhz in 5955..7115 -> (freqMhz - 5950) / 5
-        else -> 0
-    }
-
-    private fun wifiStandardLabel(standard: Int): String = when (standard) {
-        ScanResult.WIFI_STANDARD_11BE -> "Wi-Fi 7"
-        ScanResult.WIFI_STANDARD_11AX -> "Wi-Fi 6"
-        ScanResult.WIFI_STANDARD_11AC -> "Wi-Fi 5"
-        ScanResult.WIFI_STANDARD_11N -> "Wi-Fi 4"
-        ScanResult.WIFI_STANDARD_LEGACY -> "Legacy Wi-Fi"
-        else -> "Wi-Fi"
     }
 
     @Suppress("DEPRECATION")

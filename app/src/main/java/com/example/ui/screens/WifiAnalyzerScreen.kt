@@ -53,23 +53,27 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.local.room.SignalMeasurementEntity
 import com.example.data.telemetry.LiveMeasurementPoint
 import com.example.data.telemetry.NetworkSnapshot
 import com.example.data.telemetry.SignalFluctuationSeries
 import com.example.data.telemetry.classifyWifiRssi
-import com.example.data.telemetry.rssiToProgress
+import com.example.monitoring.common.SignalHistoryStatsCalculator
+import com.example.monitoring.common.SignalIntelligence
+import com.example.monitoring.wifi.WifiScanState
 import com.example.ui.components.FeedbackType
 import com.example.ui.components.HanCard
 import com.example.ui.components.HanCompanyFooter
 import com.example.ui.components.KeyValueMetricRow
 import com.example.ui.components.MetricStatusChip
 import com.example.ui.components.SignalFluctuation10MinChart
-import com.example.ui.components.SignalProgressBar
+import com.example.ui.components.SignalIntelligenceCard
+import com.example.ui.components.SignalStatsAndHistoryCard
+import com.example.ui.components.SignalStrengthMeter
 import com.example.ui.components.StatusPillBadge
 import com.example.ui.components.WifiChannelInterferenceCard
+import com.example.ui.components.WifiNearbyScanCard
 import com.example.ui.components.formatTimestamp
-import com.example.ui.components.qualityForegroundColor
-import com.example.ui.theme.HanMonoStyles
 import kotlinx.coroutines.delay
 
 @Composable
@@ -81,10 +85,30 @@ fun WifiAnalyzerScreen(
     onSaveSnapshot: () -> Unit,
     onRunCompleteTest: () -> Unit,
     onShowFeedback: (String, FeedbackType) -> Unit = { _, _ -> },
+    persistedSignalHistory: List<SignalMeasurementEntity> = emptyList(),
+    wifiScanState: WifiScanState = WifiScanState(),
+    onRequestWifiScan: () -> Unit = {},
+    onLoadCachedWifiScans: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val wifiQuality = classifyWifiRssi(snapshot.wifiRssiDbm)
+    val wifiQualityLabel = SignalIntelligence.wifiRssiLabel(snapshot.wifiRssiDbm)
+    val wifiInsights = remember(snapshot.wifiConnected, snapshot.wifiRssiDbm, snapshot.wifiBand, snapshot.isValidated) {
+        SignalIntelligence.analyzeWifi(snapshot)
+    }
+    val persistedWifiSamples = remember(persistedSignalHistory) {
+        persistedSignalHistory
+            .filter { it.wifiRssi != null }
+            .sortedBy { it.timestamp }
+            .map { it.timestamp to it.wifiRssi!! }
+    }
+    val wifiStats = remember(persistedWifiSamples) {
+        SignalHistoryStatsCalculator.calculate(persistedWifiSamples.map { it.second })
+    }
+    LaunchedEffect(snapshot.hasLocationPermission, snapshot.isLocationServicesEnabled, snapshot.isWifiEnabled) {
+        onLoadCachedWifiScans()
+    }
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -148,41 +172,39 @@ fun WifiAnalyzerScreen(
                             )
                         }
                         StatusPillBadge(
-                            label = if (snapshot.wifiConnected) wifiQuality.label else "Offline",
+                            label = if (snapshot.wifiConnected) wifiQualityLabel else "Offline",
                             quality = wifiQuality
                         )
                     }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.Bottom
-                    ) {
-                        Text(
-                            text = snapshot.wifiRssiDbm?.let { "$it dBm" } ?: "Unavailable",
-                            style = HanMonoStyles.Display,
-                            color = qualityForegroundColor(wifiQuality)
-                        )
-                        OutlinedButton(
-                            onClick = onRefresh,
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier
-                                .height(48.dp)
-                                .testTag("wifi_refresh_button")
-                        ) {
-                            Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Refresh")
-                        }
-                    }
-
-                    SignalProgressBar(
-                        progress = rssiToProgress(snapshot.wifiRssiDbm, -95, -35),
-                        color = qualityForegroundColor(wifiQuality)
+                    SignalStrengthMeter(
+                        dbm = snapshot.wifiRssiDbm,
+                        metricLabel = "Wi-Fi RSSI",
+                        qualityLabel = if (snapshot.wifiConnected) wifiQualityLabel else "Disconnected",
+                        quality = wifiQuality,
+                        minDbm = -95,
+                        maxDbm = -35,
+                        subtitle = listOfNotNull(
+                            snapshot.wifiBand,
+                            snapshot.wifiChannel?.let { "Ch $it" },
+                            snapshot.wifiStandard
+                        ).joinToString(" • ").ifBlank { null }
                     )
+                    OutlinedButton(
+                        onClick = onRefresh,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("wifi_refresh_button")
+                    ) {
+                        Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Refresh Wi-Fi Signal")
+                    }
                     Text(
-                        text = "Thresholds: ≥ -50 Excellent • -51..-60 Good • -61..-70 Fair • -71..-80 Weak • < -80 Poor. Throughput also depends on router capacity and interference.",
+                        text = "Thresholds: ≥ -50 Excellent • -51..-60 Good • -61..-70 Fair • -71..-80 Weak • < -80 Very Weak. Signal strength does not guarantee internet speed.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -227,6 +249,14 @@ fun WifiAnalyzerScreen(
                         }
                     }
                 }
+            }
+
+            // Rule-Based Wi-Fi Signal Intelligence
+            item {
+                SignalIntelligenceCard(
+                    title = "Signal Quality Intelligence",
+                    insights = wifiInsights
+                )
             }
 
             // Location / Nearby Wi-Fi Permission Rationale Card
@@ -307,12 +337,17 @@ fun WifiAnalyzerScreen(
             item {
                 val unavailable = stringResource(R.string.unavailable_on_device)
                 val rows = listOf(
+                    "SSID" to snapshot.wifiSsid,
+                    "BSSID" to snapshot.wifiBssid,
                     "Standard" to snapshot.wifiStandard,
+                    "Security" to snapshot.wifiSecurityType,
                     "Band" to snapshot.wifiBand,
                     "Channel / Frequency" to if (snapshot.wifiChannel != null && snapshot.wifiFrequencyMhz != null) {
                         "Ch ${snapshot.wifiChannel} (${snapshot.wifiFrequencyMhz} MHz)"
                     } else snapshot.wifiFrequencyMhz?.let { "$it MHz" },
                     "Link Speed" to snapshot.wifiLinkSpeedMbps?.let { "$it Mbps" },
+                    "RX Link Speed" to snapshot.wifiRxLinkSpeedMbps?.let { "$it Mbps" },
+                    "TX Link Speed" to snapshot.wifiTxLinkSpeedMbps?.let { "$it Mbps" },
                     "Local IPv4" to snapshot.localIpv4,
                     "Gateway" to snapshot.gatewayAddress,
                     "DNS Servers" to snapshot.dnsServers.takeIf { it.isNotEmpty() }?.joinToString(", ")
@@ -372,70 +407,25 @@ fun WifiAnalyzerScreen(
                 }
             }
 
-            if (snapshot.nearbyWifiNetworks.isNotEmpty()) {
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = "Nearby Access Points (${snapshot.nearbyWifiNetworks.size})",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        snapshot.scanTimestampMillis?.let { ts ->
-                            Text(
-                                text = "Based only on networks visible in scan at ${formatTimestamp(ts)}.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-                items(
-                    items = snapshot.nearbyWifiNetworks,
-                    key = { "${it.ssid}_${it.bssid}" }
-                ) { ap ->
-                    val apQuality = classifyWifiRssi(ap.rssiDbm)
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(14.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Wifi,
-                                    contentDescription = null,
-                                    tint = qualityForegroundColor(apQuality)
-                                )
-                                Column {
-                                    Text(
-                                        text = ap.ssid,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = "${ap.band} • Ch ${ap.channel} (${ap.frequencyMhz} MHz)",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                            Text(
-                                text = "${ap.rssiDbm} dBm",
-                                style = HanMonoStyles.Medium,
-                                color = qualityForegroundColor(apQuality)
-                            )
-                        }
-                    }
-                }
+            // Persisted Room Wi-Fi Signal History & Statistics
+            item {
+                SignalStatsAndHistoryCard(
+                    title = "Saved Wi-Fi Signal History",
+                    subtitle = "Aggregated 30s RSSI samples stored offline in Room",
+                    samples = persistedWifiSamples,
+                    stats = wifiStats,
+                    lineColor = MaterialTheme.colorScheme.secondary,
+                    minDbm = -95,
+                    maxDbm = -35
+                )
+            }
+
+            // Optional Throttling-Aware Nearby Wi-Fi Scanner
+            item {
+                WifiNearbyScanCard(
+                    scanState = wifiScanState,
+                    onRequestScan = onRequestWifiScan
+                )
             }
 
             item {

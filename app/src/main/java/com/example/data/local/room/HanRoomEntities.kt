@@ -78,7 +78,8 @@ data class SpeedTestEntity(
     tableName = "network_events",
     indices = [
         Index(value = ["timestamp"]),
-        Index(value = ["eventType"])
+        Index(value = ["eventType"]),
+        Index(value = ["sessionId"])
     ]
 )
 data class NetworkEventEntity(
@@ -88,5 +89,88 @@ data class NetworkEventEntity(
     val eventType: String,
     val previousNetworkType: String? = null,
     val currentNetworkType: String? = null,
-    val description: String
+    val description: String,
+    val sessionId: Long? = null,
+    val previousState: String? = null,
+    val currentState: String? = null,
+    val duration: Long? = null
+)
+
+/**
+ * Persistent local Room entity recording a Phase 1 live monitoring session summary.
+ * Tracks actual connected/disconnected durations and interruption counts.
+ */
+@Entity(
+    tableName = "network_monitoring_sessions",
+    indices = [
+        Index(value = ["startTime"]),
+        Index(value = ["monitoringStatus"])
+    ]
+)
+data class NetworkMonitoringSessionEntity(
+    @PrimaryKey(autoGenerate = true)
+    val id: Long = 0L,
+    val startTime: Long,
+    val endTime: Long? = null,
+    val networkType: String,
+    val totalConnectedDuration: Long = 0L,
+    val totalDisconnectedDuration: Long = 0L,
+    val interruptionCount: Int = 0,
+    val internetChangeCount: Int = 0,
+    val longestConnectionDuration: Long = 0L,
+    val monitoringStatus: String
+)
+
+/**
+ * Persistent local Room entity storing periodically aggregated (e.g. every 30s)
+ * TrafficStats byte-rate snapshots so high-frequency 1s ticks never bloat storage.
+ */
+@Entity(
+    tableName = "network_traffic_snapshots",
+    indices = [
+        Index(value = ["timestamp"]),
+        Index(value = ["sessionId"])
+    ]
+)
+data class NetworkTrafficSnapshotEntity(
+    @PrimaryKey(autoGenerate = true)
+    val id: Long = 0L,
+    val timestamp: Long,
+    val downloadBytesPerSecond: Long,
+    val uploadBytesPerSecond: Long,
+    val appDownloadBytesPerSecond: Long? = null,
+    val appUploadBytesPerSecond: Long? = null,
+    val networkType: String? = null,
+    val sessionId: Long? = null
+)
+
+/**
+ * Persistent local Room entity storing rate-limited aggregated Wi-Fi and cellular
+ * signal measurements for Phase 2 historical inspection and statistics graphs.
+ * Unavailable hardware/modem metrics stay strictly null.
+ */
+@Entity(
+    tableName = "signal_measurements",
+    indices = [
+        Index(value = ["timestamp"]),
+        Index(value = ["networkType"])
+    ]
+)
+data class SignalMeasurementEntity(
+    @PrimaryKey(autoGenerate = true)
+    val id: Long = 0L,
+    val timestamp: Long,
+    val networkType: String,
+    val signalDbm: Int? = null,
+    val wifiRssi: Int? = null,
+    val wifiFrequency: Int? = null,
+    val wifiChannel: Int? = null,
+    val wifiLinkSpeed: Int? = null,
+    val cellularTechnology: String? = null,
+    val lteRsrp: Int? = null,
+    val lteRsrq: Int? = null,
+    val lteRssnr: Int? = null,
+    val nrSsRsrp: Int? = null,
+    val nrSsRsrq: Int? = null,
+    val nrSsSinr: Int? = null
 )

@@ -60,6 +60,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -71,6 +72,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -224,10 +228,26 @@ private fun HanAppShell(
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val snapshot by viewModel.snapshot.collectAsStateWithLifecycle()
     val monitoringState by viewModel.monitoringState.collectAsStateWithLifecycle()
+    val phase1State by viewModel.phase1State.collectAsStateWithLifecycle()
     val liveSnapshot by viewModel.liveSnapshot.collectAsStateWithLifecycle()
     val recentLivePoints by viewModel.recentLivePoints.collectAsStateWithLifecycle()
     val signalHistory10Min by viewModel.signalHistoryLast10Minutes.collectAsStateWithLifecycle()
     val speedTestState by viewModel.speedTestState.collectAsStateWithLifecycle()
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> viewModel.onAppVisibilityChanged(true)
+                Lifecycle.Event.ON_STOP -> viewModel.onAppVisibilityChanged(false)
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
     val allPlaces by viewModel.allPlaces.collectAsStateWithLifecycle()
     val placeAggregates by viewModel.placeAggregates.collectAsStateWithLifecycle()
     val filteredPlaceAggregates by viewModel.filteredPlaceAggregates.collectAsStateWithLifecycle()
@@ -241,6 +261,8 @@ private fun HanAppShell(
     val roomDiagnostics by viewModel.roomDiagnostics.collectAsStateWithLifecycle()
     val roomSpeedTests by viewModel.roomSpeedTests.collectAsStateWithLifecycle()
     val roomNetworkEvents by viewModel.roomNetworkEvents.collectAsStateWithLifecycle()
+    val recentSignalMeasurements by viewModel.recentSignalMeasurements.collectAsStateWithLifecycle()
+    val wifiScanState by viewModel.wifiScanState.collectAsStateWithLifecycle()
     val filteredRoomDiagnostics by viewModel.filteredRoomDiagnostics.collectAsStateWithLifecycle()
     val filteredRoomSpeedTests by viewModel.filteredRoomSpeedTests.collectAsStateWithLifecycle()
     val filteredRoomEvents by viewModel.filteredRoomEvents.collectAsStateWithLifecycle()
@@ -564,7 +586,15 @@ private fun HanAppShell(
                             onOpenHistory = { navigateTopLevel(HanRoutes.HISTORY) },
                             onOpenWifi = { navigateSecondary(HanRoutes.WIFI) },
                             onOpenMobile = { navigateSecondary(HanRoutes.MOBILE) },
-                            onOpenWidgets = { showWidgetsSheet = true }
+                            onOpenWidgets = { showWidgetsSheet = true },
+                            phase1State = phase1State,
+                            recentNetworkEvents = roomNetworkEvents,
+                            backgroundMonitoringEnabled = settings.backgroundMonitoringEnabled,
+                            backgroundIntervalSec = settings.backgroundTrafficIntervalSec,
+                            onToggleBackgroundMonitoring = { viewModel.setBackgroundMonitoringEnabled(it) },
+                            onNotificationPermissionDenied = {
+                                viewModel.showFeedback("Permission required", FeedbackType.WARNING)
+                            }
                         )
                     }
                     composable(HanRoutes.PLACES) {
@@ -655,7 +685,14 @@ private fun HanAppShell(
                             onDeleteAllMeasurements = { viewModel.deleteAllMeasurements() },
                             onDeleteAllLocalData = { viewModel.deleteAllLocalData() },
                             onResetSettings = { viewModel.resetSettings() },
-                            onShowFeedback = { msg, type -> viewModel.showFeedback(msg, type) }
+                            onShowFeedback = { msg, type -> viewModel.showFeedback(msg, type) },
+                            onToggleBackgroundMonitoring = { viewModel.setBackgroundMonitoringEnabled(it) },
+                            onForegroundIntervalChange = { viewModel.setForegroundTrafficIntervalSec(it) },
+                            onBackgroundIntervalChange = { viewModel.setBackgroundTrafficIntervalSec(it) },
+                            onNetworkAlertsChange = { viewModel.setNetworkAlertsEnabled(it) },
+                            onNotificationPermissionDenied = {
+                                viewModel.showFeedback("Permission required", FeedbackType.WARNING)
+                            }
                         )
                     }
                     composable(HanRoutes.WIFI) {
@@ -668,7 +705,11 @@ private fun HanAppShell(
                             onRunCompleteTest = {
                                 viewModel.startSpeedTest(captureMode = CaptureMode.COMPLETE_TEST)
                             },
-                            onShowFeedback = { msg, type -> viewModel.showFeedback(msg, type) }
+                            onShowFeedback = { msg, type -> viewModel.showFeedback(msg, type) },
+                            persistedSignalHistory = recentSignalMeasurements,
+                            wifiScanState = wifiScanState,
+                            onRequestWifiScan = { viewModel.requestNearbyWifiScan() },
+                            onLoadCachedWifiScans = { viewModel.loadCachedWifiScans() }
                         )
                     }
                     composable(HanRoutes.MOBILE) {
@@ -678,7 +719,8 @@ private fun HanAppShell(
                             showUnavailableMetrics = settings.showUnavailableMetrics,
                             onRefresh = { viewModel.refreshMobileSignal() },
                             onSaveSnapshot = { viewModel.saveUnassignedSnapshot(CaptureMode.CELLULAR_ONLY) },
-                            onShowFeedback = { msg, type -> viewModel.showFeedback(msg, type) }
+                            onShowFeedback = { msg, type -> viewModel.showFeedback(msg, type) },
+                            persistedSignalHistory = recentSignalMeasurements
                         )
                     }
                 }

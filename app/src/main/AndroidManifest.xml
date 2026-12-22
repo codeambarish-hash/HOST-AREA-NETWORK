@@ -11,6 +11,7 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission
         android:name="android.permission.NEARBY_WIFI_DEVICES"
@@ -105,5 +106,15 @@
             android:name=".widget.HanSpeedTestWidgetService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <!-- Optional user-initiated foreground service for continuous Phase 1 network monitoring -->
+        <service
+            android:name=".service.NetworkMonitoringService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-initiated real-time network connectivity and device traffic monitoring" />
+        </service>
     </application>
 </manifest>

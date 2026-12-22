@@ -317,6 +317,10 @@ class HanRepository(
     suspend fun setAllowOptionalGpsCapture(allow: Boolean) = preferences.setAllowOptionalGpsCapture(allow)
     suspend fun setDefaultPingHost(host: String) = preferences.setDefaultPingHost(host)
     suspend fun updateMonitoringConfig(config: MonitoringConfig) = preferences.updateMonitoringConfig(config)
+    suspend fun setBackgroundMonitoringEnabled(enabled: Boolean) = preferences.setBackgroundMonitoringEnabled(enabled)
+    suspend fun setForegroundTrafficIntervalSec(seconds: Int) = preferences.setForegroundTrafficIntervalSec(seconds)
+    suspend fun setBackgroundTrafficIntervalSec(seconds: Int) = preferences.setBackgroundTrafficIntervalSec(seconds)
+    suspend fun setNetworkAlertsEnabled(enabled: Boolean) = preferences.setNetworkAlertsEnabled(enabled)
     suspend fun dismissOnboarding() = preferences.setOnboardingDismissed(true)
     suspend fun resetSettings() = preferences.resetSettings()
 }

@@ -49,22 +49,29 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.local.room.SignalMeasurementEntity
 import com.example.data.telemetry.CellularRadioState
 import com.example.data.telemetry.LiveMeasurementPoint
 import com.example.data.telemetry.NetworkSnapshot
 import com.example.data.telemetry.SignalFluctuationSeries
-import com.example.data.telemetry.rssiToProgress
+import com.example.data.telemetry.SignalQuality
+import com.example.monitoring.cellular.CellularGeneration
+import com.example.monitoring.cellular.CellularMetricsParser
+import com.example.monitoring.common.SignalHistoryStatsCalculator
+import com.example.monitoring.common.SignalIntelligence
+import com.example.ui.components.DualSimSubscriptionsCard
 import com.example.ui.components.FeedbackType
 import com.example.ui.components.HanCard
 import com.example.ui.components.HanCompanyFooter
 import com.example.ui.components.KeyValueMetricRow
 import com.example.ui.components.MetricStatusChip
+import com.example.ui.components.RadioMetricTileGrid
 import com.example.ui.components.SignalFluctuation10MinChart
-import com.example.ui.components.SignalProgressBar
+import com.example.ui.components.SignalIntelligenceCard
+import com.example.ui.components.SignalStatsAndHistoryCard
+import com.example.ui.components.SignalStrengthMeter
 import com.example.ui.components.StatusPillBadge
 import com.example.ui.components.formatTimestamp
-import com.example.ui.components.qualityForegroundColor
-import com.example.ui.theme.HanMonoStyles
 import kotlinx.coroutines.delay
 
 @Composable
@@ -75,11 +82,36 @@ fun MobileSignalScreen(
     onRefresh: () -> Unit,
     onSaveSnapshot: () -> Unit,
     onShowFeedback: (String, FeedbackType) -> Unit = { _, _ -> },
+    persistedSignalHistory: List<SignalMeasurementEntity> = emptyList(),
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val mobileQuality = snapshot.cellularQuality
     val unavailable = stringResource(R.string.unavailable_on_device)
+    val cellularInsights = remember(
+        snapshot.isAirplaneModeOn,
+        snapshot.cellularGeneration,
+        snapshot.nrSsRsrpDbm,
+        snapshot.nrSsSinrDb,
+        snapshot.lteRsrpDbm,
+        snapshot.lteRsrqDb,
+        snapshot.lteRssnrDb,
+        snapshot.wcdmaDbm,
+        snapshot.gsmDbm
+    ) {
+        SignalIntelligence.analyzeCellular(snapshot)
+    }
+    val persistedCellularSamples = remember(persistedSignalHistory) {
+        persistedSignalHistory
+            .mapNotNull { row ->
+                val dbm = row.nrSsRsrp ?: row.lteRsrp ?: row.signalDbm.takeIf { row.wifiRssi == null }
+                dbm?.let { row.timestamp to it }
+            }
+            .sortedBy { it.first }
+    }
+    val cellularStats = remember(persistedCellularSamples) {
+        SignalHistoryStatsCalculator.calculate(persistedCellularSamples.map { it.second })
+    }
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -149,41 +181,33 @@ fun MobileSignalScreen(
                         )
                     }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.Bottom
-                    ) {
-                        Column {
-                            Text(
-                                text = snapshot.primaryCellularDbm?.let { "$it dBm" } ?: "Unavailable",
-                                style = HanMonoStyles.Display,
-                                color = qualityForegroundColor(mobileQuality)
-                            )
-                            Text(
-                                text = snapshot.primaryCellularMetricLabel,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        OutlinedButton(
-                            onClick = onRefresh,
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier
-                                .height(48.dp)
-                                .testTag("mobile_refresh_button")
-                        ) {
-                            Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Refresh")
-                        }
-                    }
-
-                    SignalProgressBar(
-                        progress = rssiToProgress(snapshot.primaryCellularDbm, -120, -60),
-                        color = qualityForegroundColor(mobileQuality)
+                    SignalStrengthMeter(
+                        dbm = snapshot.primaryCellularDbm,
+                        metricLabel = snapshot.primaryCellularMetricLabel,
+                        qualityLabel = mobileQuality.label,
+                        quality = mobileQuality,
+                        minDbm = -120,
+                        maxDbm = -60,
+                        signalLevel = snapshot.cellularLevel,
+                        subtitle = listOfNotNull(
+                            snapshot.cellularGeneration.takeIf { it != CellularGeneration.UNKNOWN }?.label ?: snapshot.cellularType,
+                            snapshot.cellularServiceStateLabel.takeIf { it != "Unknown" },
+                            snapshot.cellularIsRoaming?.let { if (it) "Roaming" else "Home" }
+                        ).joinToString(" • ").ifBlank { null }
                     )
+                    OutlinedButton(
+                        onClick = onRefresh,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("mobile_refresh_button")
+                    ) {
+                        Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Refresh Cellular Signal")
+                    }
                     Text(
                         text = snapshot.cellularState.explanation,
                         style = MaterialTheme.typography.bodySmall,
@@ -208,6 +232,21 @@ fun MobileSignalScreen(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Save Cellular Snapshot")
                     }
+                }
+            }
+
+            // Rule-Based Cellular Signal Intelligence
+            item {
+                SignalIntelligenceCard(
+                    title = "Signal Quality Intelligence",
+                    insights = cellularInsights
+                )
+            }
+
+            // Privacy-Safe Dual-SIM Active Subscriptions Card
+            if (snapshot.activeSimSubscriptions.isNotEmpty()) {
+                item {
+                    DualSimSubscriptionsCard(subscriptions = snapshot.activeSimSubscriptions)
                 }
             }
 
@@ -286,7 +325,9 @@ fun MobileSignalScreen(
                 val generalRows = listOf(
                     "Operator" to snapshot.cellularCarrier,
                     "SIM Slot" to snapshot.cellularSimSlot?.let { "SIM $it" },
-                    "Network Type" to snapshot.cellularType,
+                    "Network Type" to (snapshot.cellularGeneration.takeIf { it != CellularGeneration.UNKNOWN }?.label ?: snapshot.cellularType),
+                    "Service State" to snapshot.cellularServiceStateLabel,
+                    "Roaming" to snapshot.cellularIsRoaming?.let { if (it) "Roaming" else "Home network" },
                     "Generic Signal dBm" to snapshot.cellularGenericDbm?.let { "$it dBm" },
                     "ASU Level" to snapshot.cellularAsu?.toString(),
                     "Active Data Path" to if (snapshot.activeTransport == "Cellular") "Cellular Active" else "Standby (${snapshot.activeTransport} active)",
@@ -333,41 +374,116 @@ fun MobileSignalScreen(
                 }
             }
 
-            // Separated Technology-Specific Metrics: 4G LTE vs 5G NR (Spec Section 5.5 & 8.3)
+            // Persisted Room Cellular Signal History & Statistics
             item {
-                val lteRows = listOf(
-                    "LTE RSRP" to snapshot.lteRsrpDbm?.let { "$it dBm" },
-                    "LTE RSRQ" to snapshot.lteRsrqDb?.let { "$it dB" },
-                    "LTE RSSNR" to snapshot.lteRssnrDb?.let { "$it dB" }
-                ).filter { showUnavailableMetrics || it.second != null }
+                SignalStatsAndHistoryCard(
+                    title = "Saved Cellular Signal History",
+                    subtitle = "Aggregated 30s RSRP / dBm samples stored offline in Room",
+                    samples = persistedCellularSamples,
+                    stats = cellularStats,
+                    lineColor = MaterialTheme.colorScheme.secondary,
+                    minDbm = -120,
+                    maxDbm = -60
+                )
+            }
 
-                val nrRows = listOf(
-                    "5G NR SS-RSRP" to snapshot.nrSsRsrpDbm?.let { "$it dBm" },
-                    "5G NR SS-RSRQ" to snapshot.nrSsRsrqDb?.let { "$it dB" },
-                    "5G NR SS-SINR" to snapshot.nrSsSinrDb?.let { "$it dB" }
-                ).filter { showUnavailableMetrics || it.second != null }
+            // Adaptive Technology-Specific Metric Cards (strictly by active/exposed radio)
+            item {
+                val hasNr = snapshot.nrSsRsrpDbm != null || snapshot.nrSsRsrqDb != null || snapshot.nrSsSinrDb != null ||
+                    snapshot.cellularGeneration in setOf(CellularGeneration.GEN_5G, CellularGeneration.GEN_5G_NSA, CellularGeneration.GEN_5G_SA)
+                val hasLte = snapshot.lteRsrpDbm != null || snapshot.lteRsrqDb != null || snapshot.lteRssnrDb != null ||
+                    snapshot.cellularGeneration in setOf(CellularGeneration.GEN_4G_LTE, CellularGeneration.GEN_5G_NSA)
+                val hasWcdma = snapshot.wcdmaDbm != null || snapshot.cellularGeneration == CellularGeneration.GEN_3G
+                val hasGsm = snapshot.gsmDbm != null || snapshot.cellularGeneration == CellularGeneration.GEN_2G
 
-                HanCard {
-                    Text(
-                        text = "Technology-Specific Radio Metrics",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "LTE RSRP and 5G NR SS-RSRP are reported strictly when exposed by the registered cell and are never substituted with generic dBm.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    if (lteRows.isEmpty() && nrRows.isEmpty()) {
-                        Text(
-                            text = "No LTE or 5G NR cell metrics exposed on this device.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    } else {
-                        (lteRows + nrRows).forEachIndexed { idx, (label, value) ->
-                            if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                            KeyValueMetricRow(label, value ?: unavailable)
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (hasNr) {
+                        HanCard(modifier = Modifier.testTag("mobile_5g_nr_metrics_card")) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("5G NR Signal Metrics", style = MaterialTheme.typography.titleMedium)
+                                StatusPillBadge(
+                                    label = snapshot.cellularGeneration.label,
+                                    quality = SignalIntelligence.classifyRsrp(snapshot.nrSsRsrpDbm)
+                                )
+                            }
+                            Text(
+                                text = "Reported strictly when exposed by the modem. A 5G icon alone does not guarantee NR cell metrics.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            val nrTiles = listOf(
+                                Triple("SS-RSRP", snapshot.nrSsRsrpDbm?.let { "$it dBm" } ?: unavailable, SignalIntelligence.classifyRsrp(snapshot.nrSsRsrpDbm)),
+                                Triple("SS-RSRQ", snapshot.nrSsRsrqDb?.let { "$it dB" } ?: unavailable, SignalIntelligence.classifyRsrq(snapshot.nrSsRsrqDb)),
+                                Triple("SS-SINR", snapshot.nrSsSinrDb?.let { "$it dB" } ?: unavailable, SignalIntelligence.classifySinr(snapshot.nrSsSinrDb)),
+                                Triple("NR Level", snapshot.nrLevel?.let { "$it / 4" } ?: unavailable, SignalQuality.UNAVAILABLE)
+                            )
+                            RadioMetricTileGrid(metrics = nrTiles)
+                        }
+                    }
+
+                    if (hasLte) {
+                        HanCard(modifier = Modifier.testTag("mobile_lte_metrics_card")) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("4G LTE Signal Metrics", style = MaterialTheme.typography.titleMedium)
+                                StatusPillBadge(
+                                    label = if (snapshot.cellularGeneration == CellularGeneration.GEN_5G_NSA) "LTE Anchor" else "LTE",
+                                    quality = SignalIntelligence.classifyRsrp(snapshot.lteRsrpDbm)
+                                )
+                            }
+                            val lteTiles = listOf(
+                                Triple("RSRP", snapshot.lteRsrpDbm?.let { "$it dBm" } ?: unavailable, SignalIntelligence.classifyRsrp(snapshot.lteRsrpDbm)),
+                                Triple("RSRQ", snapshot.lteRsrqDb?.let { "$it dB" } ?: unavailable, SignalIntelligence.classifyRsrq(snapshot.lteRsrqDb)),
+                                Triple("RSSI", snapshot.lteRssiDbm?.let { "$it dBm" } ?: unavailable, SignalQuality.UNAVAILABLE),
+                                Triple("RSSNR", snapshot.lteRssnrDb?.let { "$it dB" } ?: unavailable, SignalIntelligence.classifySinr(snapshot.lteRssnrDb)),
+                                Triple("Level", snapshot.lteLevel?.let { "$it / 4" } ?: unavailable, SignalQuality.UNAVAILABLE),
+                                Triple("Timing Advance", CellularMetricsParser.timingAdvanceLabel(snapshot.lteTimingAdvance) ?: unavailable, SignalQuality.UNAVAILABLE)
+                            )
+                            RadioMetricTileGrid(metrics = lteTiles)
+                        }
+                    }
+
+                    if (hasWcdma) {
+                        HanCard(modifier = Modifier.testTag("mobile_3g_metrics_card")) {
+                            Text("3G WCDMA Signal Metrics", style = MaterialTheme.typography.titleMedium)
+                            val tiles = listOf(
+                                Triple("RSCP / dBm", snapshot.wcdmaDbm?.let { "$it dBm" } ?: unavailable, SignalIntelligence.classifyLegacyCellularDbm(snapshot.wcdmaDbm)),
+                                Triple("ASU", snapshot.wcdmaAsu?.toString() ?: unavailable, SignalQuality.UNAVAILABLE),
+                                Triple("Ec/No", snapshot.wcdmaEcNoDb?.let { "$it dB" } ?: unavailable, SignalQuality.UNAVAILABLE),
+                                Triple("Level", snapshot.wcdmaLevel?.let { "$it / 4" } ?: unavailable, SignalQuality.UNAVAILABLE)
+                            )
+                            RadioMetricTileGrid(metrics = tiles)
+                        }
+                    }
+
+                    if (hasGsm) {
+                        HanCard(modifier = Modifier.testTag("mobile_2g_metrics_card")) {
+                            Text("2G GSM Signal Metrics", style = MaterialTheme.typography.titleMedium)
+                            val tiles = listOf(
+                                Triple("RSSI", snapshot.gsmDbm?.let { "$it dBm" } ?: unavailable, SignalIntelligence.classifyLegacyCellularDbm(snapshot.gsmDbm)),
+                                Triple("ASU", snapshot.gsmAsu?.toString() ?: unavailable, SignalQuality.UNAVAILABLE),
+                                Triple("Bit Error Rate", snapshot.gsmBitErrorRate?.toString() ?: unavailable, SignalQuality.UNAVAILABLE),
+                                Triple("Level", snapshot.gsmLevel?.let { "$it / 4" } ?: unavailable, SignalQuality.UNAVAILABLE)
+                            )
+                            RadioMetricTileGrid(metrics = tiles)
+                        }
+                    }
+
+                    if (!hasNr && !hasLte && !hasWcdma && !hasGsm) {
+                        HanCard {
+                            Text("Technology-Specific Radio Metrics", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                text = "No technology-specific LTE, 5G NR, 3G, or 2G cell metrics are exposed on this device.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }

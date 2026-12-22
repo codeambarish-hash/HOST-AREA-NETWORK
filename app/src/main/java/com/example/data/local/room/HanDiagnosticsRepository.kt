@@ -18,13 +18,37 @@ import java.util.Locale
 class HanDiagnosticsRepository(
     private val diagnosticDao: SignalDiagnosticDao,
     private val speedTestDao: SpeedTestDao,
-    private val networkEventDao: NetworkEventDao
+    private val networkEventDao: NetworkEventDao,
+    private val sessionDao: NetworkMonitoringSessionDao? = null,
+    private val trafficSnapshotDao: NetworkTrafficSnapshotDao? = null,
+    private val signalMeasurementDao: SignalMeasurementDao? = null
 ) {
     val allDiagnostics: Flow<List<SignalDiagnosticEntity>> = diagnosticDao.observeAll()
     val latestDiagnostic: Flow<SignalDiagnosticEntity?> = diagnosticDao.observeLatest()
     val allSpeedTests: Flow<List<SpeedTestEntity>> = speedTestDao.observeAll()
     val latestSpeedTest: Flow<SpeedTestEntity?> = speedTestDao.observeLatest()
     val allNetworkEvents: Flow<List<NetworkEventEntity>> = networkEventDao.observeAll()
+
+    fun observeRecentNetworkEvents(limit: Int = 20): Flow<List<NetworkEventEntity>> =
+        networkEventDao.observeRecent(limit)
+
+    fun observeEventsBySession(sessionId: Long): Flow<List<NetworkEventEntity>> =
+        networkEventDao.observeBySession(sessionId)
+
+    fun observeEventsByDateRange(startMillis: Long, endMillis: Long): Flow<List<NetworkEventEntity>> =
+        networkEventDao.observeByDateRange(startMillis, endMillis)
+
+    fun observeMonitoringSessions(): Flow<List<NetworkMonitoringSessionEntity>>? =
+        sessionDao?.observeAll()
+
+    fun observeTrafficSnapshotsBySession(sessionId: Long): Flow<List<NetworkTrafficSnapshotEntity>>? =
+        trafficSnapshotDao?.observeBySession(sessionId)
+
+    fun observeRecentSignalMeasurements(limit: Int = 200): Flow<List<SignalMeasurementEntity>>? =
+        signalMeasurementDao?.observeRecent(limit)
+
+    fun observeSignalMeasurementsByNetworkType(networkType: String, limit: Int = 200): Flow<List<SignalMeasurementEntity>>? =
+        signalMeasurementDao?.observeByNetworkType(networkType, limit)
 
     fun observeDiagnosticsByDateRange(startMillis: Long, endMillis: Long): Flow<List<SignalDiagnosticEntity>> =
         diagnosticDao.observeByDateRange(startMillis, endMillis)
@@ -45,6 +69,30 @@ class HanDiagnosticsRepository(
     suspend fun insertNetworkEvent(entity: NetworkEventEntity): Long =
         networkEventDao.insert(entity.copy(id = 0L))
 
+    suspend fun insertMonitoringSession(entity: NetworkMonitoringSessionEntity): Long? =
+        sessionDao?.insert(entity.copy(id = 0L))
+
+    suspend fun updateMonitoringSession(entity: NetworkMonitoringSessionEntity) {
+        sessionDao?.update(entity)
+    }
+
+    suspend fun getMonitoringSessionById(sessionId: Long): NetworkMonitoringSessionEntity? =
+        sessionDao?.getById(sessionId)
+
+    suspend fun insertTrafficSnapshot(entity: NetworkTrafficSnapshotEntity): Long? =
+        trafficSnapshotDao?.insert(entity.copy(id = 0L))
+
+    suspend fun pruneOldTrafficSnapshots(olderThanMillis: Long) {
+        trafficSnapshotDao?.deleteOlderThan(olderThanMillis)
+    }
+
+    suspend fun insertSignalMeasurement(entity: SignalMeasurementEntity): Long? =
+        signalMeasurementDao?.insert(entity.copy(id = 0L))
+
+    suspend fun pruneOldSignalMeasurements(olderThanMillis: Long) {
+        signalMeasurementDao?.deleteOlderThan(olderThanMillis)
+    }
+
     suspend fun deleteDiagnostic(id: Long) = diagnosticDao.deleteById(id)
     suspend fun deleteSpeedTest(id: Long) = speedTestDao.deleteById(id)
     suspend fun deleteNetworkEvent(id: Long) = networkEventDao.deleteById(id)
@@ -53,6 +101,9 @@ class HanDiagnosticsRepository(
         diagnosticDao.deleteAll()
         speedTestDao.deleteAll()
         networkEventDao.deleteAll()
+        sessionDao?.deleteAll()
+        trafficSnapshotDao?.deleteAll()
+        signalMeasurementDao?.deleteAll()
     }
 
     suspend fun getAllDiagnosticsSnapshot(): List<SignalDiagnosticEntity> = diagnosticDao.getAllSnapshot()

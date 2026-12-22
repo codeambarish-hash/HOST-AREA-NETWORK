@@ -66,6 +66,7 @@ import com.example.data.local.MeasurementRecord
 import com.example.data.local.NetworkTransport
 import com.example.data.local.PlaceAggregates
 import com.example.data.local.SpeedUnit
+import com.example.data.local.room.NetworkEventEntity
 import com.example.data.telemetry.FreshnessPolicy
 import com.example.data.telemetry.LiveMeasurementPoint
 import com.example.data.telemetry.LiveNetworkSnapshot
@@ -81,10 +82,20 @@ import com.example.data.telemetry.classifyPingMs
 import com.example.data.telemetry.classifyStability
 import com.example.data.telemetry.classifyWifiRssi
 import com.example.data.telemetry.rssiToProgress
+import com.example.monitoring.ConnectionStatus
+import com.example.monitoring.InternetAvailability
+import com.example.monitoring.Phase1EngineStatus
+import com.example.monitoring.Phase1Formatters
+import com.example.monitoring.Phase1MonitoringState
+import com.example.monitoring.common.SignalIntelligence
 import com.example.ui.components.ActiveSpeedPointsChart
+import com.example.ui.components.BackgroundMonitoringToggleRow
 import com.example.ui.components.FreshnessBadge
 import com.example.ui.components.HanCard
 import com.example.ui.components.HanCompanyFooter
+import com.example.ui.components.LiveTrafficCard
+import com.example.ui.components.NetworkStabilityCard
+import com.example.ui.components.RecentNetworkEventsCard
 import com.example.ui.components.SignalFluctuation10MinChart
 import com.example.ui.components.SignalProgressBar
 import com.example.ui.components.StatusPillBadge
@@ -130,6 +141,12 @@ fun OverviewScreen(
     onOpenWifi: () -> Unit,
     onOpenMobile: () -> Unit,
     onOpenWidgets: () -> Unit = {},
+    phase1State: Phase1MonitoringState = Phase1MonitoringState(),
+    recentNetworkEvents: List<NetworkEventEntity> = emptyList(),
+    backgroundMonitoringEnabled: Boolean = false,
+    backgroundIntervalSec: Int = 5,
+    onToggleBackgroundMonitoring: (Boolean) -> Unit = {},
+    onNotificationPermissionDenied: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val isTesting = speedTestState.phase.isActive || monitoringState == MonitoringState.RUNNING_ACTIVE_TEST
@@ -273,6 +290,32 @@ fun OverviewScreen(
             // 1. Main Connection Status Card
             item {
                 HanCard(modifier = Modifier.testTag("overview_status_card")) {
+                    val p1Conn = phase1State.connectionState
+                    val effectiveInternetAvailability = if (phase1State.activeSessionId != null || phase1State.engineStatus != Phase1EngineStatus.STOPPED) {
+                        p1Conn.internetAvailability
+                    } else {
+                        when {
+                            snapshot.isValidated -> InternetAvailability.VALIDATED
+                            snapshot.isOnline -> InternetAvailability.NOT_VALIDATED
+                            else -> InternetAvailability.NO_INTERNET
+                        }
+                    }
+                    val isEngineConnected = if (phase1State.activeSessionId != null || phase1State.engineStatus != Phase1EngineStatus.STOPPED) {
+                        p1Conn.status == ConnectionStatus.CONNECTED
+                    } else {
+                        snapshot.isOnline
+                    }
+                    val networkTypeText = if (phase1State.activeSessionId != null || phase1State.engineStatus != Phase1EngineStatus.STOPPED) {
+                        p1Conn.networkTypeLabel
+                    } else {
+                        snapshot.activeTransport
+                    }
+                    val internetBadgeQuality = when (effectiveInternetAvailability) {
+                        InternetAvailability.VALIDATED -> SignalQuality.EXCELLENT
+                        InternetAvailability.NOT_VALIDATED, InternetAvailability.UNKNOWN -> SignalQuality.FAIR
+                        InternetAvailability.NO_INTERNET -> SignalQuality.POOR
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -280,7 +323,7 @@ fun OverviewScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Active Connection • ${snapshot.activeTransport}",
+                                text = "${if (isEngineConnected) "Connected" else "Disconnected"} • $networkTypeText",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -293,22 +336,19 @@ fun OverviewScreen(
                         }
                         Spacer(modifier = Modifier.width(8.dp))
                         StatusPillBadge(
-                            label = when {
-                                snapshot.isValidated -> "Internet Verified"
-                                snapshot.isOnline -> "Connected"
-                                else -> "Offline"
-                            },
-                            quality = when {
-                                snapshot.isValidated -> SignalQuality.EXCELLENT
-                                snapshot.isOnline -> SignalQuality.FAIR
-                                else -> SignalQuality.POOR
-                            }
+                            label = effectiveInternetAvailability.label,
+                            quality = internetBadgeQuality
                         )
                     }
 
                     Text(
-                        text = "Observed ${formatTimestamp(liveSnapshot.capturedAtMillis)} • Stability: ${stability.label}${if (snapshot.isMetered) " • Metered" else ""}",
-                        style = MaterialTheme.typography.bodySmall,
+                        text = if (phase1State.uptime.isSessionLive) {
+                            val label = if (phase1State.uptime.isConnected) "Connected for" else "Disconnected for"
+                            "$label ${Phase1Formatters.formatDurationHms(phase1State.uptime.currentStateDurationMs)} • ${if (snapshot.isMetered) "Metered" else "Unmetered"}"
+                        } else {
+                            "Observed ${formatTimestamp(liveSnapshot.capturedAtMillis)} • Stability: ${stability.label}${if (snapshot.isMetered) " • Metered" else ""}"
+                        },
+                        style = HanMonoStyles.Small,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
@@ -427,7 +467,17 @@ fun OverviewScreen(
                 }
             }
 
-            // 2. Spec Section 26: Live Monitoring Controls Card
+            // 1B. Phase 1 Live Traffic Card (real-time device & HAN UID TrafficStats)
+            item {
+                LiveTrafficCard(state = phase1State)
+            }
+
+            // 1C. Phase 1 Connection Stability & Uptime Intelligence Card
+            item {
+                NetworkStabilityCard(state = phase1State)
+            }
+
+            // 2. Spec Section 26 + Phase 1: Live Monitoring Controls Card
             item {
                 HanCard(modifier = Modifier.testTag("overview_live_monitoring_card")) {
                     Row(
@@ -442,13 +492,7 @@ fun OverviewScreen(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "Passive: ${monitoringConfig.passiveSignalIntervalSeconds}s • Active speed: ${
-                                    if (monitoringConfig.activeSpeedMonitoringEnabled && monitoringConfig.dataUseNoticeAccepted) {
-                                        "Every ${monitoringConfig.activeTestIntervalMinutes}m"
-                                    } else {
-                                        "Off (manual only)"
-                                    }
-                                }",
+                                text = "Engine: ${phase1State.engineStatus.label} • Traffic: ${phase1State.activeSamplingIntervalMs / 1000L}s • Passive: ${monitoringConfig.passiveSignalIntervalSeconds}s",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -610,6 +654,15 @@ fun OverviewScreen(
                         }
                     }
 
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                    BackgroundMonitoringToggleRow(
+                        enabled = backgroundMonitoringEnabled,
+                        backgroundIntervalSec = backgroundIntervalSec,
+                        onToggle = onToggleBackgroundMonitoring,
+                        onPermissionDenied = onNotificationPermissionDenied
+                    )
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -631,6 +684,14 @@ fun OverviewScreen(
                         }
                     }
                 }
+            }
+
+            // 2B. Phase 1 Recent Network Events Card
+            item {
+                RecentNetworkEventsCard(
+                    events = recentNetworkEvents,
+                    onViewAllHistory = onOpenHistory
+                )
             }
 
             // 3. Active HTTP Speed & Latency Metrics 2x2 Grid with independent freshness badge
@@ -703,13 +764,29 @@ fun OverviewScreen(
             // 4. Separate Wi-Fi & Cellular Passive Signal Cards with per-group freshness timestamps
             item {
                 HanCard(modifier = Modifier.testTag("overview_signal_quality_card")) {
+                    val activeInsight = remember(
+                        snapshot.transport,
+                        snapshot.wifiConnected,
+                        snapshot.wifiRssiDbm,
+                        snapshot.isValidated,
+                        snapshot.lteRsrpDbm,
+                        snapshot.nrSsRsrpDbm,
+                        snapshot.cellularGeneration
+                    ) {
+                        when (snapshot.transport) {
+                            NetworkTransport.WIFI -> SignalIntelligence.analyzeWifi(snapshot).firstOrNull()
+                            NetworkTransport.CELLULAR -> SignalIntelligence.analyzeCellular(snapshot).firstOrNull()
+                            else -> null
+                        }
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Passive Signal Analyzers",
+                            text = "Unified Signal Dashboard",
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -717,6 +794,81 @@ fun OverviewScreen(
                             Icon(Icons.Filled.Troubleshoot, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("Diagnostics", color = MaterialTheme.colorScheme.secondary)
+                        }
+                    }
+
+                    if (activeInsight != null) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = activeInsight.title,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                activeInsight.recommendation?.let { rec ->
+                                    Text(
+                                        text = rec,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    } else if (!snapshot.isOnline && !snapshot.wifiConnected) {
+                        Text(
+                            text = "No active wireless signal detected. Connect to Wi-Fi or mobile data for live RF analysis.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    // Clear navigation shortcuts between Overview analyzers and History
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = onOpenWifi,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("unified_nav_wifi")
+                        ) {
+                            Text("Wi-Fi", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = onOpenMobile,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("unified_nav_mobile")
+                        ) {
+                            Text("Cellular", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = onOpenHistory,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("unified_nav_history")
+                        ) {
+                            Text("History", style = MaterialTheme.typography.labelSmall, maxLines = 1)
                         }
                     }
 

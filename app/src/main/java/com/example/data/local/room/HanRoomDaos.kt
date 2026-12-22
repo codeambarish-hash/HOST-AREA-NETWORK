@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -83,6 +84,16 @@ interface NetworkEventDao {
     @Query("SELECT * FROM network_events ORDER BY timestamp DESC, id DESC")
     fun observeAll(): Flow<List<NetworkEventEntity>>
 
+    @Query("SELECT * FROM network_events ORDER BY timestamp DESC, id DESC LIMIT :limit")
+    fun observeRecent(limit: Int = 20): Flow<List<NetworkEventEntity>>
+
+    @Query(
+        "SELECT * FROM network_events " +
+            "WHERE sessionId = :sessionId " +
+            "ORDER BY timestamp DESC, id DESC"
+    )
+    fun observeBySession(sessionId: Long): Flow<List<NetworkEventEntity>>
+
     @Query(
         "SELECT * FROM network_events " +
             "WHERE timestamp >= :startMillis AND timestamp <= :endMillis " +
@@ -97,5 +108,94 @@ interface NetworkEventDao {
     suspend fun deleteById(id: Long)
 
     @Query("DELETE FROM network_events")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface NetworkMonitoringSessionDao {
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insert(session: NetworkMonitoringSessionEntity): Long
+
+    @Update
+    suspend fun update(session: NetworkMonitoringSessionEntity)
+
+    @Query("SELECT * FROM network_monitoring_sessions ORDER BY startTime DESC, id DESC")
+    fun observeAll(): Flow<List<NetworkMonitoringSessionEntity>>
+
+    @Query("SELECT * FROM network_monitoring_sessions WHERE id = :sessionId LIMIT 1")
+    suspend fun getById(sessionId: Long): NetworkMonitoringSessionEntity?
+
+    @Query("SELECT * FROM network_monitoring_sessions ORDER BY startTime DESC, id DESC LIMIT 1")
+    suspend fun getLatestSnapshot(): NetworkMonitoringSessionEntity?
+
+    @Query(
+        "SELECT * FROM network_monitoring_sessions " +
+            "WHERE startTime >= :startMillis AND startTime <= :endMillis " +
+            "ORDER BY startTime DESC, id DESC"
+    )
+    fun observeByDateRange(startMillis: Long, endMillis: Long): Flow<List<NetworkMonitoringSessionEntity>>
+
+    @Query("DELETE FROM network_monitoring_sessions WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM network_monitoring_sessions")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface NetworkTrafficSnapshotDao {
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insert(snapshot: NetworkTrafficSnapshotEntity): Long
+
+    @Query(
+        "SELECT * FROM network_traffic_snapshots " +
+            "WHERE sessionId = :sessionId " +
+            "ORDER BY timestamp ASC, id ASC"
+    )
+    fun observeBySession(sessionId: Long): Flow<List<NetworkTrafficSnapshotEntity>>
+
+    @Query(
+        "SELECT * FROM network_traffic_snapshots " +
+            "WHERE timestamp >= :startMillis AND timestamp <= :endMillis " +
+            "ORDER BY timestamp ASC, id ASC"
+    )
+    fun observeByDateRange(startMillis: Long, endMillis: Long): Flow<List<NetworkTrafficSnapshotEntity>>
+
+    @Query("SELECT * FROM network_traffic_snapshots ORDER BY timestamp DESC, id DESC LIMIT :limit")
+    fun observeRecent(limit: Int = 120): Flow<List<NetworkTrafficSnapshotEntity>>
+
+    @Query("DELETE FROM network_traffic_snapshots WHERE timestamp < :olderThanMillis")
+    suspend fun deleteOlderThan(olderThanMillis: Long)
+
+    @Query("DELETE FROM network_traffic_snapshots")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface SignalMeasurementDao {
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insert(measurement: SignalMeasurementEntity): Long
+
+    @Query("SELECT * FROM signal_measurements ORDER BY timestamp DESC, id DESC LIMIT :limit")
+    fun observeRecent(limit: Int = 200): Flow<List<SignalMeasurementEntity>>
+
+    @Query(
+        "SELECT * FROM signal_measurements " +
+            "WHERE networkType = :networkType " +
+            "ORDER BY timestamp DESC, id DESC LIMIT :limit"
+    )
+    fun observeByNetworkType(networkType: String, limit: Int = 200): Flow<List<SignalMeasurementEntity>>
+
+    @Query(
+        "SELECT * FROM signal_measurements " +
+            "WHERE timestamp >= :startMillis AND timestamp <= :endMillis " +
+            "ORDER BY timestamp ASC, id ASC"
+    )
+    fun observeByDateRange(startMillis: Long, endMillis: Long): Flow<List<SignalMeasurementEntity>>
+
+    @Query("DELETE FROM signal_measurements WHERE timestamp < :olderThanMillis")
+    suspend fun deleteOlderThan(olderThanMillis: Long)
+
+    @Query("DELETE FROM signal_measurements")
     suspend fun deleteAll()
 }

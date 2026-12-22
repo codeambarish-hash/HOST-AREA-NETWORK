@@ -20,8 +20,18 @@ import com.example.data.local.ThemeMode
 import com.example.data.local.room.HanDatabase
 import com.example.data.local.room.HanDiagnosticsRepository
 import com.example.data.local.room.NetworkEventEntity
+import com.example.data.local.room.NetworkMonitoringSessionEntity
 import com.example.data.local.room.SignalDiagnosticEntity
+import com.example.data.local.room.SignalMeasurementEntity
 import com.example.data.local.room.SpeedTestEntity
+import com.example.monitoring.HanMonitoringHolder
+import com.example.monitoring.NetworkEventTypes
+import com.example.monitoring.Phase1MonitoringState
+import com.example.monitoring.common.SignalHistoryCollector
+import com.example.monitoring.wifi.WifiScanManager
+import com.example.monitoring.wifi.WifiScanState
+import com.example.monitoring.wifi.WifiScanStatus
+import com.example.service.NetworkMonitoringService
 import com.example.data.telemetry.AndroidNetworkMonitor
 import com.example.data.telemetry.DefaultLiveMonitoringController
 import com.example.data.telemetry.DiagnosticCheckStatus
@@ -128,7 +138,10 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
         diagnosticsRepository = HanDiagnosticsRepository(
             diagnosticDao = hanDatabase.signalDiagnosticDao(),
             speedTestDao = hanDatabase.speedTestDao(),
-            networkEventDao = hanDatabase.networkEventDao()
+            networkEventDao = hanDatabase.networkEventDao(),
+            sessionDao = hanDatabase.networkMonitoringSessionDao(),
+            trafficSnapshotDao = hanDatabase.networkTrafficSnapshotDao(),
+            signalMeasurementDao = hanDatabase.signalMeasurementDao()
         ),
         preferences = HanPreferencesRepository(application),
         networkMonitor = AndroidNetworkMonitor(application),
@@ -211,6 +224,30 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
     val recentLivePoints: StateFlow<List<LiveMeasurementPoint>> = liveController.recentPoints
     val signalHistoryLast10Minutes: StateFlow<List<LiveMeasurementPoint>> =
         liveController.signalHistoryLast10Minutes
+
+    // Phase 1 single-source-of-truth monitoring engine shared with NetworkMonitoringService
+    private val phase1Engine = HanMonitoringHolder.getEngine(application)
+    val phase1State: StateFlow<Phase1MonitoringState> = phase1Engine.state
+
+    val monitoringSessions: StateFlow<List<NetworkMonitoringSessionEntity>> =
+        hanDatabase.networkMonitoringSessionDao().observeAll().stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
+    // Phase 2 aggregated signal history (persisted in Room v3 signal_measurements)
+    private val signalHistoryCollector = SignalHistoryCollector()
+    val recentSignalMeasurements: StateFlow<List<SignalMeasurementEntity>> =
+        hanDatabase.signalMeasurementDao().observeRecent(limit = 200).stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
+    // Phase 2 optional user-initiated nearby Wi-Fi scanner
+    private val wifiScanManager = WifiScanManager(application)
+    val wifiScanState: StateFlow<WifiScanState> = wifiScanManager.state
 
     val snapshot: StateFlow<NetworkSnapshot> = liveSnapshot
         .map { it.network }
@@ -459,7 +496,42 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
         }
-        // Record verified network transport transitions into Room NetworkEventEntity
+        // Keep Phase 1 sampling configuration synced & start single monitoring session
+        viewModelScope.launch(Dispatchers.IO) {
+            var phase1Started = false
+            repository.settings
+                .map { Triple(it.foregroundTrafficIntervalSec, it.backgroundTrafficIntervalSec, it.backgroundMonitoringEnabled) }
+                .distinctUntilChanged()
+                .collect { (fgSec, bgSec, bgEnabled) ->
+                    phase1Engine.configureSampling(
+                        foregroundIntervalSec = fgSec,
+                        backgroundIntervalSec = bgSec,
+                        backgroundEnabled = bgEnabled
+                    )
+                    if (!phase1Started) {
+                        phase1Started = true
+                        phase1Engine.start()
+                    }
+                }
+        }
+        // Surface concise minimalist alerts from Phase 1 drop detector (if alerts enabled)
+        viewModelScope.launch(Dispatchers.IO) {
+            phase1Engine.events.collect { event ->
+                if (!settings.value.networkAlertsEnabled) return@collect
+                when (event.eventType) {
+                    NetworkEventTypes.CONNECTION_RESTORED,
+                    NetworkEventTypes.INTERNET_RESTORED ->
+                        feedbackManager.showSuccess("Connection restored")
+                    NetworkEventTypes.INTERNET_UNAVAILABLE ->
+                        feedbackManager.showError("No internet")
+                    NetworkEventTypes.CONNECTION_LOST ->
+                        feedbackManager.showWarning("Network disconnected")
+                    NetworkEventTypes.REPEATED_DISCONNECTION ->
+                        feedbackManager.showError("Frequent drops detected")
+                }
+            }
+        }
+        // Update home screen widgets on transport transitions (Room events owned by Phase 1 engine)
         viewModelScope.launch(Dispatchers.IO) {
             snapshot
                 .map { it.transport }
@@ -468,31 +540,22 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
                     val prev = lastObservedTransport
                     lastObservedTransport = newTransport
                     if (prev != null && prev != newTransport) {
-                        val prevLabel = HanDiagnosticsRepository.normalizeNetworkType(prev)
-                        val newLabel = HanDiagnosticsRepository.normalizeNetworkType(newTransport)
-                        runCatching {
-                            repository.insertRoomNetworkEvent(
-                                NetworkEventEntity(
-                                    timestamp = System.currentTimeMillis(),
-                                    eventType = HanDiagnosticsRepository.EVENT_CONNECTIVITY_CHANGE,
-                                    previousNetworkType = prevLabel,
-                                    currentNetworkType = newLabel,
-                                    description = "Network transport changed from $prevLabel to $newLabel."
-                                )
-                            )
-                        }
                         runCatching {
                             HanWidgetUpdater.updateAllWidgets(getApplication())
                         }
                     }
                 }
         }
-        // Global Network Status & No-Signal Notification System backed by genuine Android API states
+        // Global Network Status & No-Signal Notification System + Phase 2 aggregated signal history
         viewModelScope.launch(Dispatchers.IO) {
             snapshot.collect { snap ->
                 val alert = networkStatusTracker.evaluateTransition(snap)
                 if (alert != null) {
                     feedbackManager.show(alert.message, alert.type)
+                }
+                val aggregated = signalHistoryCollector.record(snap)
+                if (aggregated != null) {
+                    runCatching { hanDatabase.signalMeasurementDao().insert(aggregated) }
                 }
             }
         }
@@ -504,7 +567,36 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
         diagnosticsJob?.cancel()
         optimizationJob?.cancel()
         airplaneReconnectJob?.cancel()
+        wifiScanManager.unregister()
         liveController.close()
+    }
+
+    // --- Phase 2 Nearby Wi-Fi Scanner Controls ---
+
+    fun loadCachedWifiScans() {
+        val snap = snapshot.value
+        wifiScanManager.loadCachedIfPermitted(
+            hasLocationPermission = snap.hasLocationPermission,
+            isLocationEnabled = snap.isLocationServicesEnabled,
+            isWifiEnabled = snap.isWifiEnabled
+        )
+    }
+
+    fun requestNearbyWifiScan() {
+        val snap = snapshot.value
+        val status = wifiScanManager.requestScan(
+            hasLocationPermission = snap.hasLocationPermission,
+            isLocationEnabled = snap.isLocationServicesEnabled,
+            isWifiEnabled = snap.isWifiEnabled
+        )
+        when (status) {
+            WifiScanStatus.SCANNING -> feedbackManager.showInfo("Scanning Wi-Fi…")
+            WifiScanStatus.THROTTLED -> feedbackManager.showWarning("Scan throttled")
+            WifiScanStatus.PERMISSION_DENIED -> feedbackManager.showWarning("Permission required")
+            WifiScanStatus.LOCATION_OFF -> feedbackManager.showWarning("Location is off")
+            WifiScanStatus.UNAVAILABLE -> feedbackManager.showWarning("Wi-Fi scan unavailable")
+            else -> Unit
+        }
     }
 
     // --- Real-Time Monitoring Controls ---
@@ -512,6 +604,10 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
     fun startLiveMonitoring() {
         viewModelScope.launch(Dispatchers.IO) {
             liveController.start(settings.value.monitoringConfig)
+            phase1Engine.start()
+            if (settings.value.backgroundMonitoringEnabled) {
+                runCatching { NetworkMonitoringService.start(getApplication()) }
+            }
             feedbackManager.showSuccess("Monitoring started")
         }
     }
@@ -519,6 +615,7 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
     fun pauseLiveMonitoring() {
         viewModelScope.launch(Dispatchers.IO) {
             liveController.pause("Paused by user")
+            phase1Engine.pause()
             feedbackManager.showInfo("Monitoring paused")
         }
     }
@@ -526,6 +623,7 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
     fun resumeLiveMonitoring() {
         viewModelScope.launch(Dispatchers.IO) {
             liveController.resume()
+            phase1Engine.resume()
             feedbackManager.showSuccess("Monitoring resumed")
         }
     }
@@ -533,7 +631,54 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
     fun stopLiveMonitoring() {
         viewModelScope.launch(Dispatchers.IO) {
             liveController.stop()
+            phase1Engine.stop()
+            runCatching { NetworkMonitoringService.stop(getApplication()) }
             feedbackManager.showInfo("Monitoring stopped")
+        }
+    }
+
+    fun onAppVisibilityChanged(inForeground: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            phase1Engine.onAppVisibilityChanged(inForeground)
+        }
+    }
+
+    fun setBackgroundMonitoringEnabled(enabled: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.setBackgroundMonitoringEnabled(enabled)
+            phase1Engine.configureSampling(
+                foregroundIntervalSec = settings.value.foregroundTrafficIntervalSec,
+                backgroundIntervalSec = settings.value.backgroundTrafficIntervalSec,
+                backgroundEnabled = enabled
+            )
+            if (enabled) {
+                runCatching { NetworkMonitoringService.start(getApplication()) }
+                feedbackManager.showSuccess("Background enabled")
+            } else {
+                runCatching { NetworkMonitoringService.stop(getApplication()) }
+                feedbackManager.showInfo("Background disabled")
+            }
+        }
+    }
+
+    fun setForegroundTrafficIntervalSec(seconds: Int) {
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.setForegroundTrafficIntervalSec(seconds)
+            feedbackManager.showInfo("Preference updated")
+        }
+    }
+
+    fun setBackgroundTrafficIntervalSec(seconds: Int) {
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.setBackgroundTrafficIntervalSec(seconds)
+            feedbackManager.showInfo("Preference updated")
+        }
+    }
+
+    fun setNetworkAlertsEnabled(enabled: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.setNetworkAlertsEnabled(enabled)
+            feedbackManager.showInfo("Preference updated")
         }
     }
 
@@ -543,6 +688,7 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
         lastManualRefreshMillis = now
         viewModelScope.launch(Dispatchers.IO) {
             liveController.refreshNow()
+            phase1Engine.refreshConnectionOnce()
             runCatching { HanWidgetUpdater.updateAllWidgets(getApplication(), measureFreshDelta = force) }
             if (force) {
                 val alert = NetworkStatusNotificationTracker.evaluateGeneralRefresh(snapshot.value)

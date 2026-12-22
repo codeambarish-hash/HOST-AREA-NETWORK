@@ -4,6 +4,8 @@ import com.example.data.local.MetricSource
 import com.example.data.local.MetricStatus
 import com.example.data.local.NetworkTransport
 import com.example.data.local.StabilityLevel
+import com.example.monitoring.cellular.CellularGeneration
+import com.example.monitoring.cellular.SimSubscriptionSummary
 import kotlin.math.abs
 
 enum class SignalQuality(val label: String) {
@@ -183,12 +185,18 @@ data class NetworkSnapshot(
     val wifiBand: String? = null,
     val wifiStandard: String? = null,
     val wifiLinkSpeedMbps: Int? = null,
+    val wifiRxLinkSpeedMbps: Int? = null,
+    val wifiTxLinkSpeedMbps: Int? = null,
+    val wifiSecurityType: String? = null,
     val wifiStatus: MetricStatus = MetricStatus.UNAVAILABLE,
     val wifiSource: MetricSource = MetricSource.ANDROID_WIFI_API,
     val wifiExplanation: String? = null,
     // Cellular (strictly separated metrics)
     val cellularAvailable: Boolean = false,
     val cellularState: CellularRadioState = CellularRadioState.UNAVAILABLE,
+    val cellularGeneration: CellularGeneration = CellularGeneration.UNKNOWN,
+    val cellularServiceStateLabel: String = "Unknown",
+    val cellularIsRoaming: Boolean? = null,
     val cellularCarrier: String? = null,
     val cellularSimSlot: Int? = null,
     val cellularType: String? = null,
@@ -196,10 +204,23 @@ data class NetworkSnapshot(
     val cellularGenericDbm: Int? = null,
     val lteRsrpDbm: Int? = null,
     val lteRsrqDb: Int? = null,
+    val lteRssiDbm: Int? = null,
     val lteRssnrDb: Int? = null,
+    val lteTimingAdvance: Int? = null,
+    val lteLevel: Int? = null,
     val nrSsRsrpDbm: Int? = null,
     val nrSsRsrqDb: Int? = null,
     val nrSsSinrDb: Int? = null,
+    val nrLevel: Int? = null,
+    val gsmDbm: Int? = null,
+    val gsmAsu: Int? = null,
+    val gsmLevel: Int? = null,
+    val gsmBitErrorRate: Int? = null,
+    val wcdmaDbm: Int? = null,
+    val wcdmaAsu: Int? = null,
+    val wcdmaLevel: Int? = null,
+    val wcdmaEcNoDb: Int? = null,
+    val activeSimSubscriptions: List<SimSubscriptionSummary> = emptyList(),
     val cellularAsu: Int? = null,
     val cellularStatus: MetricStatus = MetricStatus.UNAVAILABLE,
     val cellularSource: MetricSource = MetricSource.ANDROID_TELEPHONY_API,

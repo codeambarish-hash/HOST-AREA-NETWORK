@@ -56,6 +56,7 @@ import com.example.data.local.HanSettings
 import com.example.data.local.SpeedUnit
 import com.example.data.local.ThemeMode
 import com.example.data.telemetry.MonitoringConfig
+import com.example.ui.components.BackgroundMonitoringToggleRow
 import com.example.ui.components.FeedbackType
 import com.example.ui.components.HanCard
 import com.example.ui.components.HanCompanyFooter
@@ -86,6 +87,11 @@ fun SettingsScreen(
     onDeleteAllLocalData: () -> Unit,
     onResetSettings: () -> Unit,
     onShowFeedback: (String, FeedbackType) -> Unit,
+    onToggleBackgroundMonitoring: (Boolean) -> Unit = {},
+    onForegroundIntervalChange: (Int) -> Unit = {},
+    onBackgroundIntervalChange: (Int) -> Unit = {},
+    onNetworkAlertsChange: (Boolean) -> Unit = {},
+    onNotificationPermissionDenied: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -239,6 +245,55 @@ fun SettingsScreen(
                             )
                         }
                     }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                    BackgroundMonitoringToggleRow(
+                        enabled = settings.backgroundMonitoringEnabled,
+                        backgroundIntervalSec = settings.backgroundTrafficIntervalSec,
+                        onToggle = onToggleBackgroundMonitoring,
+                        onPermissionDenied = onNotificationPermissionDenied
+                    )
+
+                    Text(
+                        text = "Foreground traffic sampling",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(1 to "1s", 2 to "2s").forEach { (sec, label) ->
+                            FilterChip(
+                                selected = settings.foregroundTrafficIntervalSec == sec,
+                                onClick = { onForegroundIntervalChange(sec) },
+                                label = { Text(label) },
+                                modifier = Modifier.testTag("fg_traffic_interval_$sec")
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = "Background traffic sampling",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(5 to "5s", 10 to "10s").forEach { (sec, label) ->
+                            FilterChip(
+                                selected = settings.backgroundTrafficIntervalSec == sec,
+                                onClick = { onBackgroundIntervalChange(sec) },
+                                label = { Text(label) },
+                                modifier = Modifier.testTag("bg_traffic_interval_$sec")
+                            )
+                        }
+                    }
+
+                    SettingsSwitchRow(
+                        title = "Network status alerts",
+                        subtitle = "Show concise alerts when connectivity drops, switches, or recovers.",
+                        checked = settings.networkAlertsEnabled,
+                        testTag = "toggle_network_alerts",
+                        onCheckedChange = onNetworkAlertsChange
+                    )
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
