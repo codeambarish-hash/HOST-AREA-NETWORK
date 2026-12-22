@@ -214,9 +214,7 @@ class AndroidNetworkMonitor(private val context: Context) {
                 }
 
                 override fun onDisplayInfoChanged(telephonyDisplayInfo: TelephonyDisplayInfo) {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                        lastOverrideNetworkType = telephonyDisplayInfo.overrideNetworkType
-                    }
+                    lastOverrideNetworkType = telephonyDisplayInfo.overrideNetworkType
                     trySend(Unit)
                 }
 
@@ -355,7 +353,10 @@ class AndroidNetworkMonitor(private val context: Context) {
             ?.firstOrNull { it is Inet6Address && !it.isLoopbackAddress }
             ?.hostAddress
         val gatewayAddress = linkProperties?.routes
-            ?.firstOrNull { it.isDefaultRoute && it.gateway != null && !it.gateway!!.isAnyLocalAddress }
+            ?.firstOrNull { route ->
+                val gw = route.gateway
+                route.isDefaultRoute && gw != null && !gw.isAnyLocalAddress
+            }
             ?.gateway
             ?.hostAddress
             ?: linkProperties?.routes

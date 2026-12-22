@@ -26,6 +26,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Optional, user-initiated foreground service keeping HAN Phase 1 real-time network
@@ -50,7 +51,7 @@ class NetworkMonitoringService : Service() {
 
         val engine = HanMonitoringHolder.getEngine(applicationContext)
         val initialNotification = buildNotification(this, engine.state.value)
-        runCatching {
+        val startedForeground = runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 startForeground(
                     NOTIFICATION_ID,
@@ -60,6 +61,12 @@ class NetworkMonitoringService : Service() {
             } else {
                 startForeground(NOTIFICATION_ID, initialNotification)
             }
+            true
+        }.getOrDefault(false)
+
+        if (!startedForeground) {
+            stopSelf()
+            return START_NOT_STICKY
         }
 
         HanMonitoringHolder.setNotificationCallback { state ->
@@ -84,8 +91,10 @@ class NetworkMonitoringService : Service() {
         val engine = HanMonitoringHolder.getEngine(applicationContext)
         serviceScope.launch {
             runCatching { engine.stop() }
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
+            withContext(Dispatchers.Main.immediate) {
+                runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+                stopSelf()
+            }
         }
     }
 

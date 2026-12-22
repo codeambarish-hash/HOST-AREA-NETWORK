@@ -328,13 +328,16 @@ fun SignalFluctuation10MinChart(
                         var overallLatestOffset: Offset? = null
 
                         fun flushSegment() {
-                            if (strokePath != null) {
-                                if (segmentPoints >= 2 && fillPath != null && lastOffset != null) {
-                                    fillPath!!.lineTo(lastOffset!!.x, h)
-                                    fillPath!!.lineTo(segmentStartX, h)
-                                    fillPath!!.close()
+                            val currentStroke = strokePath
+                            val currentFill = fillPath
+                            val currentLast = lastOffset
+                            if (currentStroke != null) {
+                                if (segmentPoints >= 2 && currentFill != null && currentLast != null) {
+                                    currentFill.lineTo(currentLast.x, h)
+                                    currentFill.lineTo(segmentStartX, h)
+                                    currentFill.close()
                                     drawPath(
-                                        path = fillPath!!,
+                                        path = currentFill,
                                         brush = Brush.verticalGradient(
                                             colors = listOf(color.copy(alpha = 0.22f), Color.Transparent),
                                             startY = 0f,
@@ -342,12 +345,12 @@ fun SignalFluctuation10MinChart(
                                         )
                                     )
                                     drawPath(
-                                        path = strokePath!!,
+                                        path = currentStroke,
                                         color = color,
                                         style = Stroke(width = 5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
                                     )
-                                } else if (lastOffset != null) {
-                                    drawCircle(color = color, radius = 5.5f, center = lastOffset!!)
+                                } else if (currentLast != null) {
+                                    drawCircle(color = color, radius = 5.5f, center = currentLast)
                                 }
                             }
                             strokePath = null
@@ -363,17 +366,20 @@ fun SignalFluctuation10MinChart(
                                 flushSegment()
                                 return@forEach
                             }
-                            if (lastTs != null && (pt.timestampMillis - lastTs!!) > GAP_BREAK_THRESHOLD_MS) {
+                            val prevTs = lastTs
+                            if (prevTs != null && (pt.timestampMillis - prevTs) > GAP_BREAK_THRESHOLD_MS) {
                                 flushSegment()
                             }
                             val offset = Offset(xForTime(pt.timestampMillis), yForDbm(value))
-                            if (strokePath == null) {
+                            val currentStroke = strokePath
+                            val currentFill = fillPath
+                            if (currentStroke == null || currentFill == null) {
                                 segmentStartX = offset.x
                                 strokePath = Path().apply { moveTo(offset.x, offset.y) }
                                 fillPath = Path().apply { moveTo(offset.x, offset.y) }
                             } else {
-                                strokePath!!.lineTo(offset.x, offset.y)
-                                fillPath!!.lineTo(offset.x, offset.y)
+                                currentStroke.lineTo(offset.x, offset.y)
+                                currentFill.lineTo(offset.x, offset.y)
                             }
                             lastOffset = offset
                             lastTs = pt.timestampMillis

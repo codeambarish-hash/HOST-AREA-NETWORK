@@ -620,7 +620,7 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
         if (_phase3State.value.progress.isRunning || _phase3State.value.runningSingleTestKey != null) return
         val cfg = _phase3State.value.config
         phase3Job?.cancel()
-        phase3Job = viewModelScope.launch {
+        phase3Job = viewModelScope.launch(Dispatchers.IO) {
             feedbackManager.showLoading("Diagnostics started")
             _phase3State.update {
                 it.copy(
@@ -705,7 +705,7 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
     fun runPhase3DnsTest() {
         if (_phase3State.value.progress.isRunning || _phase3State.value.runningSingleTestKey != null) return
         val cfg = _phase3State.value.config
-        phase3Job = viewModelScope.launch {
+        phase3Job = viewModelScope.launch(Dispatchers.IO) {
             feedbackManager.showLoading("Testing DNS…")
             _phase3State.update { it.copy(runningSingleTestKey = "dns", dnsState = it.dnsState.copy(isRunning = true)) }
             try {
@@ -731,7 +731,7 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
     fun comparePhase3DnsResolvers() {
         if (_phase3State.value.progress.isRunning || _phase3State.value.runningSingleTestKey != null) return
         val cfg = _phase3State.value.config
-        phase3Job = viewModelScope.launch {
+        phase3Job = viewModelScope.launch(Dispatchers.IO) {
             feedbackManager.showLoading("Comparing DNS…")
             _phase3State.update { it.copy(runningSingleTestKey = "dns_compare", dnsState = it.dnsState.copy(isRunning = true)) }
             try {
@@ -757,7 +757,7 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
     fun runPhase3LatencyTest() {
         if (_phase3State.value.progress.isRunning || _phase3State.value.runningSingleTestKey != null) return
         val cfg = _phase3State.value.config
-        phase3Job = viewModelScope.launch {
+        phase3Job = viewModelScope.launch(Dispatchers.IO) {
             feedbackManager.showLoading("Testing latency…")
             _phase3State.update { it.copy(runningSingleTestKey = "latency") }
             try {
@@ -781,7 +781,7 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
 
     fun runPhase3GatewayTest() {
         if (_phase3State.value.progress.isRunning || _phase3State.value.runningSingleTestKey != null) return
-        phase3Job = viewModelScope.launch {
+        phase3Job = viewModelScope.launch(Dispatchers.IO) {
             feedbackManager.showLoading("Testing gateway…")
             _phase3State.update { it.copy(runningSingleTestKey = "gateway") }
             try {
@@ -798,7 +798,7 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
     fun runPhase3HttpsTest() {
         if (_phase3State.value.progress.isRunning || _phase3State.value.runningSingleTestKey != null) return
         val cfg = _phase3State.value.config
-        phase3Job = viewModelScope.launch {
+        phase3Job = viewModelScope.launch(Dispatchers.IO) {
             feedbackManager.showLoading("Testing HTTPS…")
             _phase3State.update { it.copy(runningSingleTestKey = "https") }
             try {
@@ -1090,14 +1090,15 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         optimizationJob?.cancel()
         airplaneReconnectJob?.cancel()
-        optimizationJob = viewModelScope.launch {
+        optimizationJob = viewModelScope.launch(Dispatchers.IO) {
             feedbackManager.showLoading("Optimizing network…")
             val beforeSnap = explicitBeforeSnapshot ?: repository.captureNetworkSnapshot()
+            val resolvedReturn = connectivityReturnDetected && beforeSnap.isOnline
             _optimizationState.value = NetworkOptimizationState(
                 phase = OptimizationPhase.RUNNING,
                 beforeSnapshot = OptimizationSnapshotSummary.fromSnapshot(beforeSnap),
                 airplaneGuideLaunched = triggeredAfterAirplaneGuide,
-                connectivityReturnDetected = connectivityReturnDetected
+                connectivityReturnDetected = resolvedReturn
             )
 
             val resultState = repository.runSafeOptimization(
@@ -1114,7 +1115,7 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 },
                 triggeredAfterAirplaneGuide = triggeredAfterAirplaneGuide,
-                connectivityReturnDetected = connectivityReturnDetected
+                connectivityReturnDetected = resolvedReturn
             )
 
             val afterSnap = repository.captureNetworkSnapshot()
@@ -1160,17 +1161,17 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
      * automatically resume monitoring, refresh measurements, run fresh diagnostics, and persist to Room.
      */
     fun startGuidedAirplaneRefresh() {
-        val beforeSnap = repository.captureNetworkSnapshot()
-        _optimizationState.update { current ->
-            current.copy(
-                phase = OptimizationPhase.AWAITING_RECONNECT,
-                beforeSnapshot = current.beforeSnapshot ?: OptimizationSnapshotSummary.fromSnapshot(beforeSnap),
-                airplaneGuideLaunched = true,
-                connectivityReturnDetected = false
-            )
-        }
         airplaneReconnectJob?.cancel()
         airplaneReconnectJob = viewModelScope.launch(Dispatchers.IO) {
+            val beforeSnap = repository.captureNetworkSnapshot()
+            _optimizationState.update { current ->
+                current.copy(
+                    phase = OptimizationPhase.AWAITING_RECONNECT,
+                    beforeSnapshot = current.beforeSnapshot ?: OptimizationSnapshotSummary.fromSnapshot(beforeSnap),
+                    airplaneGuideLaunched = true,
+                    connectivityReturnDetected = false
+                )
+            }
             var sawDisconnect = !beforeSnap.isOnline
             repository.observeRadioAndNetworkEvents().collect {
                 val nowSnap = repository.captureNetworkSnapshot()
@@ -1190,11 +1191,10 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun recheckAfterManualOptimizationAction() {
-        val beforeSnap = repository.captureNetworkSnapshot()
         runNetworkOptimization(
             triggeredAfterAirplaneGuide = _optimizationState.value.airplaneGuideLaunched,
-            connectivityReturnDetected = beforeSnap.isOnline,
-            explicitBeforeSnapshot = beforeSnap
+            connectivityReturnDetected = true,
+            explicitBeforeSnapshot = null
         )
     }
 
@@ -1204,23 +1204,22 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
         targetPlace: SignalPlace? = null,
         captureMode: CaptureMode = CaptureMode.COMPLETE_TEST
     ) {
-        if (_speedTestState.value.phase.isActive) return
+        if (_speedTestState.value.phase.isActive || speedTestJob?.isActive == true) return
         val cfg = settings.value.monitoringConfig
         if (!cfg.runPingTests && !cfg.runDownloadTests && !cfg.runUploadTests) {
             feedbackManager.showWarning("Speed test unavailable")
             return
         }
-        val initialSnap = repository.captureNetworkSnapshot()
-        if (initialSnap.isAirplaneModeOn && !initialSnap.isOnline) {
-            feedbackManager.showWarning("Airplane Mode is on")
-            return
-        }
-        if (!initialSnap.isOnline || initialSnap.transport == NetworkTransport.NONE) {
-            feedbackManager.showError("No internet connection")
-            return
-        }
-        speedTestJob?.cancel()
-        speedTestJob = viewModelScope.launch {
+        speedTestJob = viewModelScope.launch(Dispatchers.IO) {
+            val initialSnap = repository.captureNetworkSnapshot()
+            if (initialSnap.isAirplaneModeOn && !initialSnap.isOnline) {
+                feedbackManager.showWarning("Airplane Mode is on")
+                return@launch
+            }
+            if (!initialSnap.isOnline || initialSnap.transport == NetworkTransport.NONE) {
+                feedbackManager.showError("No internet connection")
+                return@launch
+            }
             feedbackManager.showLoading("Test started")
             _speedTestState.value = SpeedTestUiState(
                 phase = SpeedTestPhase.PREPARING,
@@ -1501,7 +1500,7 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
                 startSpeedTest(targetPlace = place, captureMode = captureMode)
             }
             CaptureMode.LIVE_SNAPSHOT, CaptureMode.WIFI_ONLY, CaptureMode.CELLULAR_ONLY -> {
-                viewModelScope.launch {
+                viewModelScope.launch(Dispatchers.IO) {
                     liveController.refreshNow()
                     val snap = snapshot.value
                     val record = repository.buildMeasurementRecord(
@@ -1525,7 +1524,7 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun saveUnassignedSnapshot(captureMode: CaptureMode) {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             liveController.refreshNow()
             val snap = snapshot.value
             val record = repository.buildMeasurementRecord(
@@ -1612,7 +1611,7 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
     fun runDiagnosticsSuite() {
         if (_diagnosticsSuite.value.isRunning) return
         diagnosticsJob?.cancel()
-        diagnosticsJob = viewModelScope.launch {
+        diagnosticsJob = viewModelScope.launch(Dispatchers.IO) {
             feedbackManager.showLoading("Running diagnostics…")
             _diagnosticsSuite.update { it.copy(isRunning = true) }
             liveController.refreshNow()
@@ -1658,7 +1657,7 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
 
     fun runPingDiagnostics(host: String) {
         val target = host.trim().ifBlank { settings.value.defaultPingHost }
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             feedbackManager.showLoading("Running diagnostics…")
             _pingState.value = PingDiagnosticsState(host = target, isRunning = true)
             val finalState = repository.runPing(target) { _, samplesSoFar ->
@@ -1675,7 +1674,7 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
 
     fun runDnsDiagnostics(hostname: String) {
         val target = hostname.trim().ifBlank { "dns.google" }
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             feedbackManager.showLoading("Running diagnostics…")
             _dnsState.value = DnsDiagnosticsState(hostname = target, isRunning = true)
             val result = repository.runDnsLookup(target)

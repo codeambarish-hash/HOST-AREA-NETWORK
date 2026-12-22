@@ -40,7 +40,10 @@ class GatewayDiagnosticsRunner {
             ?.hostAddress ?: snapshot.localIpv6
 
         val routeGateway = linkProps?.routes
-            ?.firstOrNull { it.isDefaultRoute && it.gateway != null && !it.gateway!!.isAnyLocalAddress }
+            ?.firstOrNull { route ->
+                val gw = route.gateway
+                route.isDefaultRoute && gw != null && !gw.isAnyLocalAddress
+            }
             ?.gateway
             ?.hostAddress
             ?: snapshot.gatewayAddress

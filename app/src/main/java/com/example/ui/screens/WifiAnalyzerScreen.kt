@@ -99,9 +99,8 @@ fun WifiAnalyzerScreen(
     }
     val persistedWifiSamples = remember(persistedSignalHistory) {
         persistedSignalHistory
-            .filter { it.wifiRssi != null }
-            .sortedBy { it.timestamp }
-            .map { it.timestamp to it.wifiRssi!! }
+            .mapNotNull { item -> item.wifiRssi?.let { rssi -> item.timestamp to rssi } }
+            .sortedBy { it.first }
     }
     val wifiStats = remember(persistedWifiSamples) {
         SignalHistoryStatsCalculator.calculate(persistedWifiSamples.map { it.second })

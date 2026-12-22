@@ -73,6 +73,9 @@ data class ParsedCellularMetrics(
  */
 object CellularMetricsParser {
 
+    /** Matches Android CellInfo.UNAVAILABLE (Int.MAX_VALUE) without requiring API 29. */
+    private const val UNAVAILABLE_VALUE = Int.MAX_VALUE
+
     fun serviceStateLabel(serviceState: Int?): String = when (serviceState) {
         ServiceState.STATE_IN_SERVICE -> "In service"
         ServiceState.STATE_OUT_OF_SERVICE -> "Out of service"
@@ -140,12 +143,8 @@ object CellularMetricsParser {
         if (!hasPhoneStatePermission) return emptyList()
         val sm = context.getSystemService(Context.TELEPHONY_SUBSCRIPTION_SERVICE) as? SubscriptionManager
             ?: return emptyList()
-        val defaultDataSubId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            runCatching { SubscriptionManager.getDefaultDataSubscriptionId() }
-                .getOrDefault(SubscriptionManager.INVALID_SUBSCRIPTION_ID)
-        } else {
-            SubscriptionManager.INVALID_SUBSCRIPTION_ID
-        }
+        val defaultDataSubId = runCatching { SubscriptionManager.getDefaultDataSubscriptionId() }
+            .getOrDefault(SubscriptionManager.INVALID_SUBSCRIPTION_ID)
         val infos = runCatching { sm.activeSubscriptionInfoList.orEmpty() }.getOrDefault(emptyList())
         return infos
             .sortedBy { it.simSlotIndex }
@@ -192,9 +191,9 @@ object CellularMetricsParser {
 
     fun ParsedCellularMetrics.mergeNr(css: CellSignalStrengthNr): ParsedCellularMetrics {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return this
-        val rsrp = css.ssRsrp.takeIf { it != CellInfo.UNAVAILABLE && it in -156..-31 }
-        val rsrq = css.ssRsrq.takeIf { it != CellInfo.UNAVAILABLE && it in -43..20 }
-        val sinr = css.ssSinr.takeIf { it != CellInfo.UNAVAILABLE && it in -23..40 }
+        val rsrp = css.ssRsrp.takeIf { it != UNAVAILABLE_VALUE && it in -156..-31 }
+        val rsrq = css.ssRsrq.takeIf { it != UNAVAILABLE_VALUE && it in -43..20 }
+        val sinr = css.ssSinr.takeIf { it != UNAVAILABLE_VALUE && it in -23..40 }
         val lvl = css.level.takeIf { it in 0..4 }
         return copy(
             nrSsRsrpDbm = nrSsRsrpDbm ?: rsrp,
@@ -206,19 +205,19 @@ object CellularMetricsParser {
 
     fun ParsedCellularMetrics.mergeLte(css: CellSignalStrengthLte): ParsedCellularMetrics {
         val rsrp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            css.rsrp.takeIf { it != CellInfo.UNAVAILABLE && it in -140..-43 }
+            css.rsrp.takeIf { it != UNAVAILABLE_VALUE && it in -140..-43 }
         } else null
         val rsrq = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            css.rsrq.takeIf { it != CellInfo.UNAVAILABLE && it in -34..3 }
+            css.rsrq.takeIf { it != UNAVAILABLE_VALUE && it in -34..3 }
         } else null
         val rssi = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            css.rssi.takeIf { it != CellInfo.UNAVAILABLE && it in -113..-51 }
+            css.rssi.takeIf { it != UNAVAILABLE_VALUE && it in -113..-51 }
         } else null
         val rssnr = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            css.rssnr.takeIf { it != CellInfo.UNAVAILABLE && it in -20..30 }
+            css.rssnr.takeIf { it != UNAVAILABLE_VALUE && it in -20..30 }
         } else null
         val ta = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            css.timingAdvance.takeIf { it != CellInfo.UNAVAILABLE && it in 0..1282 }
+            css.timingAdvance.takeIf { it != UNAVAILABLE_VALUE && it in 0..1282 }
         } else null
         val lvl = css.level.takeIf { it in 0..4 }
         return copy(
@@ -232,11 +231,11 @@ object CellularMetricsParser {
     }
 
     fun ParsedCellularMetrics.mergeWcdma(css: CellSignalStrengthWcdma): ParsedCellularMetrics {
-        val dbm = css.dbm.takeIf { it != CellInfo.UNAVAILABLE && it in -120..-24 }
-        val asu = css.asuLevel.takeIf { it != CellInfo.UNAVAILABLE && it in 0..97 }
+        val dbm = css.dbm.takeIf { it != UNAVAILABLE_VALUE && it in -120..-24 }
+        val asu = css.asuLevel.takeIf { it != UNAVAILABLE_VALUE && it in 0..97 }
         val lvl = css.level.takeIf { it in 0..4 }
         val ecNo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            css.ecNo.takeIf { it != CellInfo.UNAVAILABLE && it in -24..1 }
+            css.ecNo.takeIf { it != UNAVAILABLE_VALUE && it in -24..1 }
         } else null
         return copy(
             wcdmaDbm = wcdmaDbm ?: dbm,
@@ -247,11 +246,11 @@ object CellularMetricsParser {
     }
 
     fun ParsedCellularMetrics.mergeGsm(css: CellSignalStrengthGsm): ParsedCellularMetrics {
-        val dbm = css.dbm.takeIf { it != CellInfo.UNAVAILABLE && it in -113..-51 }
-        val asu = css.asuLevel.takeIf { it != CellInfo.UNAVAILABLE && it in 0..31 }
+        val dbm = css.dbm.takeIf { it != UNAVAILABLE_VALUE && it in -113..-51 }
+        val asu = css.asuLevel.takeIf { it != UNAVAILABLE_VALUE && it in 0..31 }
         val lvl = css.level.takeIf { it in 0..4 }
         val ber = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            css.bitErrorRate.takeIf { it != CellInfo.UNAVAILABLE && it in 0..7 }
+            css.bitErrorRate.takeIf { it != UNAVAILABLE_VALUE && it in 0..7 }
         } else null
         return copy(
             gsmDbm = gsmDbm ?: dbm,
