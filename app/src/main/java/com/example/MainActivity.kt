@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Insights
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.PinDrop
 import androidx.compose.material.icons.filled.Refresh
@@ -93,7 +94,9 @@ import com.example.ui.components.PlaceDetailBottomSheet
 import com.example.ui.components.SaveCurrentMeasurementBottomSheet
 import com.example.ui.components.SaveOrEditPlaceBottomSheet
 import com.example.ui.screens.DiagnosticsScreen
+import com.example.ui.screens.FloorPlanHeatmapScreen
 import com.example.ui.screens.IntelligenceScreen
+import com.example.ui.screens.LocationIntelligenceScreen
 import com.example.ui.screens.MobileSignalScreen
 import com.example.ui.screens.OptimizeNetworkConfirmationDialog
 import com.example.ui.screens.OverviewScreen
@@ -116,6 +119,8 @@ object HanRoutes {
     const val WIFI = "wifi"
     const val MOBILE = "mobile"
     const val INTELLIGENCE = "intelligence"
+    const val FLOOR_PLAN = "floor_plan"
+    const val LOCATION_INTELLIGENCE = "location_intelligence"
 }
 
 private data class NavTab(
@@ -280,6 +285,7 @@ private fun HanAppShell(
     val expandedDnsRecords by viewModel.expandedDnsRecords.collectAsStateWithLifecycle()
     val expandedLatencyRecords by viewModel.expandedLatencyRecords.collectAsStateWithLifecycle()
     val intelligenceState by viewModel.intelligenceState.collectAsStateWithLifecycle()
+    val phase5State by viewModel.phase5State.collectAsStateWithLifecycle()
     val recoveryWarning by viewModel.recoveryWarning.collectAsStateWithLifecycle()
     val feedbackMessage by viewModel.feedbackMessage.collectAsStateWithLifecycle()
 
@@ -297,7 +303,9 @@ private fun HanAppShell(
     val isSecondaryRoute = currentRoute in setOf(
         HanRoutes.WIFI,
         HanRoutes.MOBILE,
-        HanRoutes.INTELLIGENCE
+        HanRoutes.INTELLIGENCE,
+        HanRoutes.FLOOR_PLAN,
+        HanRoutes.LOCATION_INTELLIGENCE
     )
 
     fun navigateTopLevel(route: String) {
@@ -327,6 +335,8 @@ private fun HanAppShell(
         HanRoutes.WIFI -> "Wi-Fi Analyzer"
         HanRoutes.MOBILE -> "Mobile Signal"
         HanRoutes.INTELLIGENCE -> "Network Intelligence"
+        HanRoutes.FLOOR_PLAN -> "Floor Plan Heatmap"
+        HanRoutes.LOCATION_INTELLIGENCE -> "Location Intelligence"
         else -> stringResource(R.string.app_name)
     }
 
@@ -394,6 +404,12 @@ private fun HanAppShell(
                         onClick = { navigateSecondary(HanRoutes.INTELLIGENCE) },
                         icon = { Icon(Icons.Filled.Insights, contentDescription = "Insights") },
                         label = { Text("Insights") }
+                    )
+                    NavigationRailItem(
+                        selected = currentRoute == HanRoutes.FLOOR_PLAN,
+                        onClick = { navigateSecondary(HanRoutes.FLOOR_PLAN) },
+                        icon = { Icon(Icons.Filled.Layers, contentDescription = "Floor Plan") },
+                        label = { Text("Floor Plan") }
                     )
                 }
                 VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -638,7 +654,9 @@ private fun HanAppShell(
                                 showSaveSheet = true
                             },
                             onDeletePlace = { place, deleteMeas -> viewModel.deletePlace(place, deleteMeas) },
-                            onRetestPlace = { place, mode -> viewModel.retestPlace(place, mode) }
+                            onRetestPlace = { place, mode -> viewModel.retestPlace(place, mode) },
+                            onOpenFloorPlan = { navigateSecondary(HanRoutes.FLOOR_PLAN) },
+                            onOpenLocationIntelligence = { navigateSecondary(HanRoutes.LOCATION_INTELLIGENCE) }
                         )
                     }
                     composable(HanRoutes.HISTORY) {
@@ -759,6 +777,51 @@ private fun HanAppShell(
                             onDismissAnomaly = { viewModel.dismissAnomaly(it) },
                             onDismissRecommendation = { viewModel.dismissRecommendation(it) },
                             onClearHistory = { viewModel.clearIntelligenceHistory() }
+                        )
+                    }
+                    composable(HanRoutes.FLOOR_PLAN) {
+                        FloorPlanHeatmapScreen(
+                            state = phase5State,
+                            imageStorage = viewModel.floorPlanImageStorage,
+                            onSelectFloorPlan = { viewModel.selectFloorPlan(it) },
+                            onCreateFloorPlan = { name, floorName, bId, uri ->
+                                viewModel.createFloorPlan(name, floorName, bId, uri)
+                            },
+                            onRenameFloorPlan = { plan, newName, newFloor, bId ->
+                                viewModel.renameFloorPlan(plan, newName, newFloor, bId)
+                            },
+                            onReplaceFloorPlanImage = { plan, uri ->
+                                viewModel.replaceFloorPlanImage(plan, uri)
+                            },
+                            onDeleteFloorPlan = { viewModel.deleteFloorPlan(it) },
+                            onAddMarker = { fpId, locId, label, nx, ny ->
+                                viewModel.addFloorPlanMarker(fpId, locId, label, nx, ny)
+                            },
+                            onMoveMarker = { pt, nx, ny ->
+                                viewModel.moveFloorPlanMarker(pt, nx, ny)
+                            },
+                            onDeleteMarker = { viewModel.deleteFloorPlanMarker(it) },
+                            onMeasureAtLocation = { viewModel.measureAtHierarchicalLocation(it) },
+                            onSelectMetric = { viewModel.setHeatmapMetric(it) },
+                            onSelectTransport = { viewModel.setHeatmapTransport(it) },
+                            onToggleInterpolation = { viewModel.setShowEstimatedInterpolation(it) },
+                            onOpenHierarchy = { navigateSecondary(HanRoutes.LOCATION_INTELLIGENCE) }
+                        )
+                    }
+                    composable(HanRoutes.LOCATION_INTELLIGENCE) {
+                        LocationIntelligenceScreen(
+                            state = phase5State,
+                            onSaveLocation = { editId, name, parentId, cat, desc, bld, flr, rm, lat, lon ->
+                                viewModel.saveHierarchicalLocation(
+                                    editId, name, parentId, cat, desc, bld, flr, rm, lat, lon
+                                )
+                            },
+                            onDeleteLocation = { locId, deleteMeas ->
+                                viewModel.deleteHierarchicalLocation(locId, deleteMeas)
+                            },
+                            onMeasureAtLocation = { viewModel.measureAtHierarchicalLocation(it) },
+                            onDeleteMeasurementRecord = { viewModel.deleteLocationMeasurementRecord(it) },
+                            onOpenFloorPlan = { navigateSecondary(HanRoutes.FLOOR_PLAN) }
                         )
                     }
                 }

@@ -313,3 +313,101 @@ interface NetworkRecommendationDao {
     @Query("DELETE FROM network_recommendations")
     suspend fun deleteAll()
 }
+
+@Dao
+interface SavedLocationDao {
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insert(location: SavedLocationEntity): Long
+
+    @Update
+    suspend fun update(location: SavedLocationEntity)
+
+    @Query("SELECT * FROM saved_locations ORDER BY name ASC, id ASC")
+    fun observeAll(): Flow<List<SavedLocationEntity>>
+
+    @Query("SELECT * FROM saved_locations ORDER BY name ASC, id ASC")
+    suspend fun getAllSnapshot(): List<SavedLocationEntity>
+
+    @Query("SELECT * FROM saved_locations WHERE id = :id LIMIT 1")
+    suspend fun getById(id: Long): SavedLocationEntity?
+
+    @Query("UPDATE saved_locations SET parentLocationId = :newParentId WHERE parentLocationId = :oldParentId")
+    suspend fun reparentChildren(oldParentId: Long, newParentId: Long?)
+
+    @Query("DELETE FROM saved_locations WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}
+
+@Dao
+interface FloorPlanDao {
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insert(plan: FloorPlanEntity): Long
+
+    @Update
+    suspend fun update(plan: FloorPlanEntity)
+
+    @Query("SELECT * FROM floor_plans ORDER BY updatedAt DESC, id DESC")
+    fun observeAll(): Flow<List<FloorPlanEntity>>
+
+    @Query("SELECT * FROM floor_plans WHERE id = :id LIMIT 1")
+    suspend fun getById(id: Long): FloorPlanEntity?
+
+    @Query("UPDATE floor_plans SET buildingLocationId = NULL WHERE buildingLocationId = :locationId")
+    suspend fun clearBuildingRef(locationId: Long)
+
+    @Query("DELETE FROM floor_plans WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}
+
+@Dao
+interface MeasurementPointDao {
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insert(point: MeasurementPointEntity): Long
+
+    @Update
+    suspend fun update(point: MeasurementPointEntity)
+
+    @Query("SELECT * FROM measurement_points ORDER BY createdAt ASC, id ASC")
+    fun observeAll(): Flow<List<MeasurementPointEntity>>
+
+    @Query("SELECT * FROM measurement_points WHERE floorPlanId = :floorPlanId ORDER BY createdAt ASC, id ASC")
+    fun observeByFloorPlan(floorPlanId: Long): Flow<List<MeasurementPointEntity>>
+
+    @Query("UPDATE measurement_points SET locationId = NULL WHERE locationId = :locationId")
+    suspend fun clearLocationRef(locationId: Long)
+
+    @Query("DELETE FROM measurement_points WHERE floorPlanId = :floorPlanId")
+    suspend fun deleteByFloorPlan(floorPlanId: Long)
+
+    @Query("DELETE FROM measurement_points WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}
+
+@Dao
+interface LocationMeasurementDao {
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insert(measurement: LocationMeasurementEntity): Long
+
+    @Query("SELECT * FROM location_measurements ORDER BY measurementTimestamp DESC, id DESC LIMIT :limit")
+    fun observeRecent(limit: Int = 500): Flow<List<LocationMeasurementEntity>>
+
+    @Query(
+        "SELECT * FROM location_measurements " +
+            "WHERE locationId = :locationId " +
+            "ORDER BY measurementTimestamp DESC, id DESC LIMIT :limit"
+    )
+    fun observeByLocation(locationId: Long, limit: Int = 200): Flow<List<LocationMeasurementEntity>>
+
+    @Query("SELECT * FROM location_measurements ORDER BY measurementTimestamp DESC, id DESC")
+    suspend fun getAllSnapshot(): List<LocationMeasurementEntity>
+
+    @Query("UPDATE location_measurements SET locationId = NULL WHERE locationId = :locationId")
+    suspend fun detachFromLocation(locationId: Long)
+
+    @Query("DELETE FROM location_measurements WHERE locationId = :locationId")
+    suspend fun deleteByLocation(locationId: Long)
+
+    @Query("DELETE FROM location_measurements WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}
+

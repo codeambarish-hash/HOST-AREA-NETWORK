@@ -25,6 +25,8 @@ import androidx.compose.material.icons.automirrored.filled.CompareArrows
 import androidx.compose.material.icons.filled.AddLocationAlt
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Insights
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.PinDrop
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
@@ -98,6 +100,8 @@ fun SignalPlacesScreen(
     onEditPlace: (SignalPlace) -> Unit,
     onDeletePlace: (SignalPlace, Boolean) -> Unit,
     onRetestPlace: (SignalPlace, CaptureMode) -> Unit,
+    onOpenFloorPlan: () -> Unit = {},
+    onOpenLocationIntelligence: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var showComparePanel by remember { mutableStateOf(false) }
@@ -122,6 +126,42 @@ fun SignalPlacesScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onOpenFloorPlan,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("places_open_floor_plan_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Layers,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Floor Plan", maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = onOpenLocationIntelligence,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("places_open_hierarchy_insights_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Insights,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Hierarchy & Insights", maxLines = 1)
+                    }
+                }
+            }
+
             item {
                 OutlinedTextField(
                     value = searchQuery,

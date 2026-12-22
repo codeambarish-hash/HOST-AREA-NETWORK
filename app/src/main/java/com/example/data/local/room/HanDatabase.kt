@@ -20,9 +20,13 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         LatencyDiagnosticEntity::class,
         NetworkInsightEntity::class,
         NetworkAnomalyEntity::class,
-        NetworkRecommendationEntity::class
+        NetworkRecommendationEntity::class,
+        SavedLocationEntity::class,
+        FloorPlanEntity::class,
+        MeasurementPointEntity::class,
+        LocationMeasurementEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 abstract class HanDatabase : RoomDatabase() {
@@ -38,6 +42,10 @@ abstract class HanDatabase : RoomDatabase() {
     abstract fun networkInsightDao(): NetworkInsightDao
     abstract fun networkAnomalyDao(): NetworkAnomalyDao
     abstract fun networkRecommendationDao(): NetworkRecommendationDao
+    abstract fun savedLocationDao(): SavedLocationDao
+    abstract fun floorPlanDao(): FloorPlanDao
+    abstract fun measurementPointDao(): MeasurementPointDao
+    abstract fun locationMeasurementDao(): LocationMeasurementDao
 
     companion object {
         private const val DATABASE_NAME = "han_local_diagnostics.db"
@@ -309,6 +317,99 @@ abstract class HanDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Non-destructive migration from v5 to v6:
+         * - Preserves all Phase 1-4 records intact.
+         * - Adds saved_locations, floor_plans, measurement_points, and location_measurements with indexes.
+         */
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS saved_locations (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        name TEXT NOT NULL,
+                        parentLocationId INTEGER,
+                        category TEXT NOT NULL,
+                        description TEXT,
+                        buildingName TEXT,
+                        floorName TEXT,
+                        roomName TEXT,
+                        latitude REAL,
+                        longitude REAL,
+                        createdAt INTEGER NOT NULL,
+                        updatedAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_saved_locations_parentLocationId ON saved_locations (parentLocationId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_saved_locations_category ON saved_locations (category)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_saved_locations_updatedAt ON saved_locations (updatedAt)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS floor_plans (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        buildingLocationId INTEGER,
+                        floorName TEXT NOT NULL,
+                        name TEXT NOT NULL,
+                        imagePath TEXT,
+                        createdAt INTEGER NOT NULL,
+                        updatedAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_floor_plans_buildingLocationId ON floor_plans (buildingLocationId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_floor_plans_updatedAt ON floor_plans (updatedAt)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS measurement_points (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        floorPlanId INTEGER NOT NULL,
+                        locationId INTEGER,
+                        label TEXT NOT NULL,
+                        normalizedX REAL NOT NULL,
+                        normalizedY REAL NOT NULL,
+                        createdAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_measurement_points_floorPlanId ON measurement_points (floorPlanId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_measurement_points_locationId ON measurement_points (locationId)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS location_measurements (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        locationId INTEGER,
+                        measurementTimestamp INTEGER NOT NULL,
+                        networkType TEXT NOT NULL,
+                        downloadSpeed REAL,
+                        uploadSpeed REAL,
+                        latency REAL,
+                        jitter REAL,
+                        probeFailureRate REAL,
+                        wifiRssi INTEGER,
+                        wifiFrequency INTEGER,
+                        wifiChannel INTEGER,
+                        cellularDbm INTEGER,
+                        cellularMetricLabel TEXT,
+                        stability TEXT,
+                        internetAvailable INTEGER,
+                        measurementMethod TEXT NOT NULL,
+                        sourceDiagnosticId INTEGER,
+                        latitude REAL,
+                        longitude REAL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_location_measurements_locationId ON location_measurements (locationId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_location_measurements_measurementTimestamp ON location_measurements (measurementTimestamp)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_location_measurements_networkType ON location_measurements (networkType)")
+            }
+        }
+
         @Volatile
         private var INSTANCE: HanDatabase? = null
 
@@ -319,7 +420,7 @@ abstract class HanDatabase : RoomDatabase() {
                     HanDatabase::class.java,
                     DATABASE_NAME
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .build()
                     .also { INSTANCE = it }
             }

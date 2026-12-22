@@ -327,3 +327,112 @@ data class NetworkRecommendationEntity(
     val dismissed: Boolean = false,
     val relatedAnomalyId: Long? = null
 )
+
+/**
+ * Phase 5: Hierarchical saved location (Building -> Floor -> Room / Outdoor / Custom / Test Point).
+ * GPS coordinates are strictly optional; manual creation works without location permission.
+ */
+@Entity(
+    tableName = "saved_locations",
+    indices = [
+        Index(value = ["parentLocationId"]),
+        Index(value = ["category"]),
+        Index(value = ["updatedAt"])
+    ]
+)
+data class SavedLocationEntity(
+    @PrimaryKey(autoGenerate = true)
+    val id: Long = 0L,
+    val name: String,
+    val parentLocationId: Long? = null,
+    val category: String,
+    val description: String? = null,
+    val buildingName: String? = null,
+    val floorName: String? = null,
+    val roomName: String? = null,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val createdAt: Long,
+    val updatedAt: Long
+)
+
+/**
+ * Phase 5: Local floor-plan reference. Image file lives in app-private storage (never BLOB in Room).
+ * imagePath may be null when a user creates a blank architectural grid blueprint.
+ */
+@Entity(
+    tableName = "floor_plans",
+    indices = [
+        Index(value = ["buildingLocationId"]),
+        Index(value = ["updatedAt"])
+    ]
+)
+data class FloorPlanEntity(
+    @PrimaryKey(autoGenerate = true)
+    val id: Long = 0L,
+    val buildingLocationId: Long? = null,
+    val floorName: String,
+    val name: String,
+    val imagePath: String? = null,
+    val createdAt: Long,
+    val updatedAt: Long
+)
+
+/**
+ * Phase 5: Interactive normalized measurement marker placed on a floor plan.
+ * normalizedX / normalizedY are in [0.0, 1.0] so markers stay aligned across zoom/pan/rotation.
+ */
+@Entity(
+    tableName = "measurement_points",
+    indices = [
+        Index(value = ["floorPlanId"]),
+        Index(value = ["locationId"])
+    ]
+)
+data class MeasurementPointEntity(
+    @PrimaryKey(autoGenerate = true)
+    val id: Long = 0L,
+    val floorPlanId: Long,
+    val locationId: Long? = null,
+    val label: String,
+    val normalizedX: Float,
+    val normalizedY: Float,
+    val createdAt: Long
+)
+
+/**
+ * Phase 5: Append-only real network measurement linked to a SavedLocationEntity.
+ * Missing hardware/network values remain strictly null (never coerced to zero).
+ */
+@Entity(
+    tableName = "location_measurements",
+    indices = [
+        Index(value = ["locationId"]),
+        Index(value = ["measurementTimestamp"]),
+        Index(value = ["networkType"])
+    ]
+)
+data class LocationMeasurementEntity(
+    @PrimaryKey(autoGenerate = true)
+    val id: Long = 0L,
+    val locationId: Long?,
+    val measurementTimestamp: Long,
+    val networkType: String,
+    val downloadSpeed: Double? = null,
+    val uploadSpeed: Double? = null,
+    val latency: Double? = null,
+    val jitter: Double? = null,
+    val probeFailureRate: Double? = null,
+    val wifiRssi: Int? = null,
+    val wifiFrequency: Int? = null,
+    val wifiChannel: Int? = null,
+    val cellularDbm: Int? = null,
+    val cellularMetricLabel: String? = null,
+    val stability: String? = null,
+    val internetAvailable: Boolean? = null,
+    val measurementMethod: String = "Live snapshot",
+    val sourceDiagnosticId: Long? = null,
+    val latitude: Double? = null,
+    val longitude: Double? = null
+)
+

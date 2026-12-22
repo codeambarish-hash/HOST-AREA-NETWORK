@@ -1,6 +1,7 @@
 package com.example.ui.viewmodel
 
 import android.app.Application
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.HanRepository
@@ -38,8 +39,16 @@ import com.example.intelligence.ComparisonMode
 import com.example.intelligence.IntelligenceRepository
 import com.example.intelligence.IntelligenceSettings
 import com.example.intelligence.IntelligenceUiState
+import com.example.data.local.room.FloorPlanEntity
+import com.example.data.local.room.MeasurementPointEntity
 import com.example.intelligence.TrendMetric
 import com.example.intelligence.TrendPeriod
+import com.example.mapping.FloorPlanImageStorage
+import com.example.mapping.HeatmapMetric
+import com.example.mapping.HeatmapTransportFilter
+import com.example.mapping.LocationNodeCategory
+import com.example.mapping.Phase5UiState
+import com.example.mapping.SignalMappingRepository
 import com.example.monitoring.HanMonitoringHolder
 import com.example.monitoring.NetworkEventTypes
 import com.example.monitoring.Phase1MonitoringState
@@ -538,6 +547,40 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _intelligenceState = MutableStateFlow(IntelligenceUiState())
     val intelligenceState: StateFlow<IntelligenceUiState> = _intelligenceState.asStateFlow()
+
+    // Phase 5 Smart Signal Mapping & Location Intelligence Repository & State
+    val floorPlanImageStorage = FloorPlanImageStorage(application)
+    private val mappingRepository = SignalMappingRepository(
+        savedLocationDao = hanDatabase.savedLocationDao(),
+        floorPlanDao = hanDatabase.floorPlanDao(),
+        measurementPointDao = hanDatabase.measurementPointDao(),
+        locationMeasurementDao = hanDatabase.locationMeasurementDao(),
+        imageStorage = floorPlanImageStorage
+    )
+
+    private val _phase5Controls = MutableStateFlow(Phase5UiState())
+
+    val phase5State: StateFlow<Phase5UiState> = combine(
+        mappingRepository.observeLocations(),
+        mappingRepository.observeFloorPlans(),
+        mappingRepository.observeMeasurementPoints(),
+        mappingRepository.observeMeasurements(limit = 500),
+        _phase5Controls
+    ) { locations, plans, points, measurements, controls ->
+        val resolvedPlanId = controls.selectedFloorPlanId?.takeIf { id -> plans.any { it.id == id } }
+            ?: plans.firstOrNull()?.id
+        controls.copy(
+            savedLocations = locations,
+            floorPlans = plans,
+            measurementPoints = points,
+            locationMeasurements = measurements,
+            selectedFloorPlanId = resolvedPlanId
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = Phase5UiState()
+    )
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
@@ -1966,6 +2009,171 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun dismissRecoveryWarning() = repository.dismissRecoveryWarning()
+
+    // Phase 5 Smart Signal Mapping & Location Intelligence Actions
+    fun saveHierarchicalLocation(
+        editingId: Long?,
+        name: String,
+        parentLocationId: Long?,
+        category: LocationNodeCategory,
+        description: String?,
+        buildingName: String?,
+        floorName: String?,
+        roomName: String?,
+        latitude: Double?,
+        longitude: Double?
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                mappingRepository.saveLocation(
+                    editingId = editingId,
+                    name = name,
+                    parentLocationId = parentLocationId,
+                    category = category,
+                    description = description,
+                    buildingName = buildingName,
+                    floorName = floorName,
+                    roomName = roomName,
+                    latitude = latitude,
+                    longitude = longitude
+                )
+            }.onSuccess {
+                feedbackManager.showSuccess(if (editingId == null) "Location saved" else "Location updated")
+            }.onFailure {
+                feedbackManager.showError("Could not save location")
+            }
+        }
+    }
+
+    fun deleteHierarchicalLocation(locationId: Long, deleteMeasurements: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                mappingRepository.deleteLocation(locationId, deleteMeasurements)
+            }.onSuccess {
+                feedbackManager.showInfo(
+                    if (deleteMeasurements) "Location deleted" else "Location deleted; history kept"
+                )
+            }.onFailure {
+                feedbackManager.showError("Could not delete location")
+            }
+        }
+    }
+
+    fun measureAtHierarchicalLocation(locationId: Long) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _phase5Controls.update { it.copy(isRecordingMeasurement = true) }
+            try {
+                val fresh = repository.captureNetworkSnapshot()
+                val loc = phase5State.value.savedLocations.firstOrNull { it.id == locationId }
+                // Only attach latency/jitter/loss from a very recent Phase 3 report (<= 2 min)
+                val recentReport = phase3State.value.healthReport?.takeIf {
+                    (System.currentTimeMillis() - it.timestampMillis) <= 120_000L
+                }
+                mappingRepository.recordMeasurement(
+                    locationId = locationId,
+                    snapshot = fresh,
+                    downloadMbps = null,
+                    uploadMbps = null,
+                    latencyMs = recentReport?.latencyResult?.avgMs,
+                    jitterMs = recentReport?.jitterResult?.averageJitterMs,
+                    probeFailureRate = recentReport?.probeReliabilityResult?.failureRatePercent,
+                    measurementMethod = if (recentReport != null) "Live + Recent Diagnostics" else "Live Snapshot",
+                    latitude = loc?.latitude,
+                    longitude = loc?.longitude
+                )
+                feedbackManager.showSuccess("Measurement saved")
+            } catch (_: Exception) {
+                feedbackManager.showError("Measurement failed")
+            } finally {
+                _phase5Controls.update { it.copy(isRecordingMeasurement = false) }
+            }
+        }
+    }
+
+    fun deleteLocationMeasurementRecord(recordId: Long) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { mappingRepository.deleteMeasurementRecord(recordId) }
+                .onSuccess { feedbackManager.showInfo("Record deleted") }
+        }
+    }
+
+    fun createFloorPlan(name: String, floorName: String, buildingLocationId: Long?, imageUri: Uri?) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                mappingRepository.createFloorPlan(name, floorName, buildingLocationId, imageUri)
+            }.onSuccess { newId ->
+                _phase5Controls.update { it.copy(selectedFloorPlanId = newId) }
+                feedbackManager.showSuccess("Floor plan saved")
+            }.onFailure {
+                feedbackManager.showError("Could not save floor plan")
+            }
+        }
+    }
+
+    fun renameFloorPlan(plan: FloorPlanEntity, newName: String, newFloorName: String, buildingId: Long?) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                mappingRepository.renameFloorPlan(plan, newName, newFloorName, buildingId)
+            }.onSuccess {
+                feedbackManager.showSuccess("Floor plan updated")
+            }
+        }
+    }
+
+    fun replaceFloorPlanImage(plan: FloorPlanEntity, uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val ok = mappingRepository.replaceFloorPlanImage(plan, uri)
+            if (ok) feedbackManager.showSuccess("Image updated")
+            else feedbackManager.showError("Could not import image")
+        }
+    }
+
+    fun deleteFloorPlan(plan: FloorPlanEntity) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { mappingRepository.deleteFloorPlan(plan) }
+                .onSuccess { feedbackManager.showInfo("Floor plan deleted") }
+        }
+    }
+
+    fun selectFloorPlan(floorPlanId: Long) {
+        _phase5Controls.update { it.copy(selectedFloorPlanId = floorPlanId) }
+    }
+
+    fun addFloorPlanMarker(floorPlanId: Long, locationId: Long?, label: String, nx: Float, ny: Float) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                mappingRepository.addMeasurementPoint(floorPlanId, locationId, label, nx, ny)
+            }.onSuccess {
+                feedbackManager.showSuccess("Marker added")
+            }
+        }
+    }
+
+    fun moveFloorPlanMarker(point: MeasurementPointEntity, nx: Float, ny: Float) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { mappingRepository.moveMeasurementPoint(point, nx, ny) }
+                .onSuccess { feedbackManager.showInfo("Marker moved") }
+        }
+    }
+
+    fun deleteFloorPlanMarker(pointId: Long) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { mappingRepository.deleteMeasurementPoint(pointId) }
+                .onSuccess { feedbackManager.showInfo("Marker deleted") }
+        }
+    }
+
+    fun setHeatmapMetric(metric: HeatmapMetric) {
+        _phase5Controls.update { it.copy(selectedMetric = metric) }
+    }
+
+    fun setHeatmapTransport(transport: HeatmapTransportFilter) {
+        _phase5Controls.update { it.copy(selectedTransport = transport) }
+    }
+
+    fun setShowEstimatedInterpolation(enabled: Boolean) {
+        _phase5Controls.update { it.copy(showEstimatedInterpolation = enabled) }
+    }
 
     fun showFeedback(message: String, type: FeedbackType = FeedbackType.INFO) {
         feedbackManager.show(message, type)
