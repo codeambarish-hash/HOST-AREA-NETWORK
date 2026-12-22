@@ -4,6 +4,7 @@ import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
 import com.example.data.HanRepository
 import com.example.data.LocationComparisonReport
 import com.example.data.PlaceAnalytics
@@ -46,9 +47,63 @@ import com.example.intelligence.TrendPeriod
 import com.example.mapping.FloorPlanImageStorage
 import com.example.mapping.HeatmapMetric
 import com.example.mapping.HeatmapTransportFilter
+import com.example.mapping.LocationIntelligenceEngine
 import com.example.mapping.LocationNodeCategory
 import com.example.mapping.Phase5UiState
 import com.example.mapping.SignalMappingRepository
+import com.example.data.local.room.OptimizationSessionEntity
+import com.example.optimization.DetectedNetworkProblem
+import com.example.optimization.NetworkProblemDetector
+import com.example.optimization.OptimizationBaselineCollector
+import com.example.optimization.OptimizationHistoryRepository
+import com.example.optimization.OptimizationOutcome
+import com.example.optimization.OptimizationPriority
+import com.example.optimization.OptimizationRecommendationEngine
+import com.example.optimization.OptimizationVerificationEngine
+import com.example.optimization.Phase6OptimizationUiState
+import com.example.optimization.ProblemType
+import com.example.optimization.SafeActionLaunchOutcome
+import com.example.optimization.SafeActionType
+import com.example.optimization.SafeNetworkActionManager
+import com.example.optimization.SmartOptimizationRecommendation
+import com.example.optimization.TroubleshootingWorkflowEngine
+import com.example.optimization.TroubleshootingWorkflowType
+import com.example.optimization.WorkflowStepKind
+import com.example.alerts.AlertCategory
+import com.example.alerts.AlertRuleRepository
+import com.example.alerts.AlertRuleSettings
+import com.example.alerts.BackgroundMonitoringManager
+import com.example.alerts.NetworkNotificationManager
+import com.example.alerts.NotificationHistoryRepository
+import com.example.alerts.Phase7AlertsUiState
+import com.example.alerts.QuietHoursEvaluator
+import com.example.alerts.WidgetDisplayPreferences
+import com.example.usage.AppUsageAvailability
+import com.example.usage.AppUsageEntry
+import com.example.usage.Phase8UsageUiState
+import com.example.usage.UsageAnalyticsEngine
+import com.example.usage.UsageLimitEvaluator
+import com.example.usage.UsageLimitSettings
+import com.example.usage.UsageNetworkFilter
+import com.example.usage.UsagePeriod
+import com.example.usage.UsageRepository
+import com.example.health.HealthEvaluationInputs
+import com.example.health.HealthProblemDetector
+import com.example.health.HealthReportRepository
+import com.example.health.NetworkHealthScorer
+import com.example.health.OneTapDiagnosisProgress
+import com.example.health.OneTapDiagnosisRunner
+import com.example.health.Phase9HealthUiState
+import com.example.health.StabilityAnalyzer
+import com.example.production.BatteryPolicyManager
+import com.example.production.DataMaintenanceManager
+import com.example.production.DataRetentionRepository
+import com.example.production.Phase10ProductionUiState
+import com.example.production.ProductionAuditProvider
+import com.example.production.RetentionSettings
+import com.example.production.SecurityInputValidator
+import com.example.widget.HanWidgetNotificationHelper
+import com.example.widget.HanWidgetUpdater
 import com.example.monitoring.HanMonitoringHolder
 import com.example.monitoring.NetworkEventTypes
 import com.example.monitoring.Phase1MonitoringState
@@ -83,7 +138,6 @@ import com.example.data.telemetry.toUserVisibleError
 import com.example.ui.components.FeedbackType
 import com.example.ui.components.HanFeedbackManager
 import com.example.ui.components.HanFeedbackMessage
-import com.example.widget.HanWidgetUpdater
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -580,6 +634,208 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = Phase5UiState()
+    )
+
+    // Phase 6 Smart Network Optimization & Automated Troubleshooting Engine
+    private val optimizationHistoryRepo = OptimizationHistoryRepository(
+        sessionDao = hanDatabase.optimizationSessionDao(),
+        actionDao = hanDatabase.optimizationActionDao(),
+        comparisonDao = hanDatabase.optimizationComparisonDao()
+    )
+
+    private val _phase6State = MutableStateFlow(Phase6OptimizationUiState())
+    val phase6State: StateFlow<Phase6OptimizationUiState> = combine(
+        _phase6State,
+        optimizationHistoryRepo.observeSessions(limit = 100),
+        optimizationHistoryRepo.observeComparisons(limit = 100)
+    ) { state, sessions, comparisons ->
+        val resumable = if (state.activeWorkflow == null) {
+            sessions.firstOrNull { it.status == "IN_PROGRESS" }
+        } else null
+        state.copy(
+            historySessions = sessions,
+            historyComparisons = comparisons,
+            resumableSession = resumable
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = Phase6OptimizationUiState()
+    )
+
+    // Phase 7 Smart Alerts, Background Monitoring & Home-Screen Widgets
+    private val alertRuleRepo = AlertRuleRepository(application)
+    private val notificationHistoryRepo = NotificationHistoryRepository(hanDatabase.networkAlertDao())
+    private val _phase7UiOverrides = MutableStateFlow(Phase7UiOverrides())
+
+    private data class Phase7UiOverrides(
+        val selectedCategory: AlertCategory? = null,
+        val showOnlyActive: Boolean = false,
+        val hasPermission: Boolean = true
+    )
+
+    val phase7State: StateFlow<Phase7AlertsUiState> = combine(
+        alertRuleRepo.rulesFlow,
+        alertRuleRepo.widgetPrefsFlow,
+        notificationHistoryRepo.observeActive(),
+        notificationHistoryRepo.observeRecent(limit = 200),
+        _phase7UiOverrides
+    ) { rules, widgetPrefs, active, history, overrides ->
+        val lastCheck = alertRuleRepo.lastBackgroundCheckMillis.takeIf { it > 0L }
+        Phase7AlertsUiState(
+            rules = rules,
+            widgetPrefs = widgetPrefs,
+            activeAlerts = active,
+            alertHistory = history,
+            isQuietHoursActiveNow = QuietHoursEvaluator.isInQuietHours(rules),
+            hasNotificationPermission = HanWidgetNotificationHelper.hasNotificationPermission(getApplication()),
+            isBackgroundServiceRunning = BackgroundMonitoringManager.isForegroundServiceRunning,
+            isPeriodicCheckScheduled = rules.backgroundMonitoringEnabled && !rules.monitoringPaused,
+            lastBackgroundCheckMillis = lastCheck,
+            selectedHistoryCategory = overrides.selectedCategory,
+            showOnlyActiveInHistory = overrides.showOnlyActive
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = Phase7AlertsUiState(
+            rules = alertRuleRepo.getRules(),
+            widgetPrefs = alertRuleRepo.getWidgetPrefs(),
+            hasNotificationPermission = HanWidgetNotificationHelper.hasNotificationPermission(application)
+        )
+    )
+
+    // Phase 8 Advanced Network Usage Analytics & Data Consumption Intelligence
+    private val usageRepository = UsageRepository(application)
+    private val _phase8UiOverrides = MutableStateFlow(Phase8UiOverrides())
+
+    private data class Phase8UiOverrides(
+        val period: UsagePeriod = UsagePeriod.DAILY,
+        val networkFilter: UsageNetworkFilter = UsageNetworkFilter.ALL,
+        val customStartMillis: Long? = null,
+        val customEndMillis: Long? = null,
+        val appAvailability: AppUsageAvailability = AppUsageAvailability.PERMISSION_REQUIRED,
+        val appEntries: List<AppUsageEntry> = emptyList(),
+        val isTrackingSupported: Boolean = true,
+        val isUsingExactStats: Boolean = false
+    )
+
+    val phase8State: StateFlow<Phase8UsageUiState> = combine(
+        usageRepository.observeAllBuckets(limit = 1_440),
+        usageRepository.observeRecentSessions(limit = 10),
+        usageRepository.limitRepo.settingsFlow,
+        _phase8UiOverrides
+    ) { buckets, sessions, limitSettings, overrides ->
+        val now = System.currentTimeMillis()
+        val summary = UsageAnalyticsEngine.buildSummary(
+            period = overrides.period,
+            allBuckets = buckets,
+            networkFilter = overrides.networkFilter,
+            nowMillis = now,
+            customStartMillis = overrides.customStartMillis,
+            customEndMillis = overrides.customEndMillis
+        )
+        val today = UsageAnalyticsEngine.buildSummary(UsagePeriod.DAILY, buckets, UsageNetworkFilter.ALL, now).totals
+        val week = UsageAnalyticsEngine.buildSummary(UsagePeriod.WEEKLY, buckets, UsageNetworkFilter.ALL, now).totals
+        val month = UsageAnalyticsEngine.buildSummary(UsagePeriod.MONTHLY, buckets, UsageNetworkFilter.ALL, now)
+        val progress = UsageLimitEvaluator.buildProgress(
+            settings = limitSettings,
+            todayTotals = today,
+            weekTotals = week,
+            monthTotals = month.totals,
+            monthWifiTotals = month.wifiTotals,
+            monthMobileTotals = month.mobileTotals,
+            nowMillis = now
+        )
+        Phase8UsageUiState(
+            selectedPeriod = overrides.period,
+            selectedNetworkFilter = overrides.networkFilter,
+            customStartMillis = overrides.customStartMillis,
+            customEndMillis = overrides.customEndMillis,
+            summary = summary,
+            todayTotals = today,
+            weekTotals = week,
+            monthTotals = month.totals,
+            monthWifiTotals = month.wifiTotals,
+            monthMobileTotals = month.mobileTotals,
+            currentSession = sessions.firstOrNull(),
+            recentBuckets = buckets,
+            patterns = UsageAnalyticsEngine.detectPatterns(buckets, now),
+            limitSettings = limitSettings,
+            limitProgress = progress,
+            appUsageAvailability = overrides.appAvailability,
+            appUsageEntries = overrides.appEntries,
+            isUsingExactNetworkStats = overrides.isUsingExactStats,
+            isTrackingSupported = overrides.isTrackingSupported,
+            lastSyncedMillis = usageRepository.limitRepo.lastSyncedMillis.takeIf { it > 0L }
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = Phase8UsageUiState(limitSettings = usageRepository.limitRepo.getSettings())
+    )
+
+    // Phase 9 Local Network Health Diagnostics, Troubleshooting & Smart Recommendations
+    private val healthReportRepo = HealthReportRepository(hanDatabase.networkHealthReportDao())
+    private val oneTapDiagnosisRunner = OneTapDiagnosisRunner(
+        context = application,
+        diagnosticsEngine = diagnosticsEngine,
+        reportRepository = healthReportRepo,
+        alertRuleRepository = alertRuleRepo,
+        notificationHistoryRepository = notificationHistoryRepo
+    )
+    private val _phase9WorkingState = MutableStateFlow(Phase9HealthUiState())
+    private var phase9DiagnosisJob: Job? = null
+
+    val phase9State: StateFlow<Phase9HealthUiState> = combine(
+        _phase9WorkingState,
+        healthReportRepo.observeRecent(limit = 100)
+    ) { working, reports ->
+        val selected = working.selectedCompareIds.filter { id -> reports.any { it.id == id } }.toSet()
+        val comparison = if (selected.size == 2) {
+            val pair = reports.filter { it.id in selected }
+            if (pair.size == 2) HealthReportRepository.compareReports(pair[0], pair[1]) else null
+        } else {
+            null
+        }
+        working.copy(
+            reports = reports,
+            latestReport = reports.firstOrNull(),
+            selectedCompareIds = selected,
+            comparison = comparison
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = Phase9HealthUiState()
+    )
+
+    // Phase 10 Security, Adaptive Battery, Data Retention & Production Readiness
+    private val retentionRepo = DataRetentionRepository(application)
+    private val maintenanceManager = DataMaintenanceManager(hanDatabase, retentionRepo)
+    private val _phase10WorkingState = MutableStateFlow(
+        Phase10ProductionUiState(
+            appVersionName = BuildConfig.VERSION_NAME,
+            appVersionCode = BuildConfig.VERSION_CODE
+        )
+    )
+
+    val phase10State: StateFlow<Phase10ProductionUiState> = combine(
+        retentionRepo.settingsFlow,
+        _phase10WorkingState
+    ) { retention, working ->
+        working.copy(
+            retentionSettings = retention,
+            appVersionName = BuildConfig.VERSION_NAME,
+            appVersionCode = BuildConfig.VERSION_CODE
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = Phase10ProductionUiState(
+            appVersionName = BuildConfig.VERSION_NAME,
+            appVersionCode = BuildConfig.VERSION_CODE
+        )
     )
 
     init {
@@ -1918,12 +2174,19 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // Offline Export / Import
-    suspend fun buildRoomJsonExport(): String = repository.buildRoomJsonExport()
-    suspend fun buildRoomCsvExport(): String = repository.buildRoomCsvExport()
-    suspend fun buildJsonExport(): String = repository.buildJsonExport()
-    fun buildCsvExport(): String = repository.buildCsvExport()
-    suspend fun buildPlaceJsonExport(placeId: String): String = repository.buildPlaceJsonExport(placeId)
-    fun buildPlaceCsvExport(placeId: String): String = repository.buildPlaceCsvExport(placeId)
+    private fun applyExportRedaction(raw: String): String =
+        if (retentionRepo.getSettings().redactIdentifiersOnExport) {
+            SecurityInputValidator.redactSensitiveText(raw)
+        } else {
+            raw
+        }
+
+    suspend fun buildRoomJsonExport(): String = applyExportRedaction(repository.buildRoomJsonExport())
+    suspend fun buildRoomCsvExport(): String = applyExportRedaction(repository.buildRoomCsvExport())
+    suspend fun buildJsonExport(): String = applyExportRedaction(repository.buildJsonExport())
+    fun buildCsvExport(): String = applyExportRedaction(repository.buildCsvExport())
+    suspend fun buildPlaceJsonExport(placeId: String): String = applyExportRedaction(repository.buildPlaceJsonExport(placeId))
+    fun buildPlaceCsvExport(placeId: String): String = applyExportRedaction(repository.buildPlaceCsvExport(placeId))
 
     fun importJsonString(rawJson: String, replaceExisting: Boolean) {
         viewModelScope.launch {
@@ -1992,8 +2255,13 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setDefaultPingHost(host: String) {
+        val validated = SecurityInputValidator.validateHostOrIp(host)
+        if (validated == null) {
+            feedbackManager.showWarning("Enter a valid hostname or IP")
+            return
+        }
         viewModelScope.launch {
-            repository.setDefaultPingHost(host)
+            repository.setDefaultPingHost(validated)
             feedbackManager.showSuccess("Settings saved")
         }
     }
@@ -2173,6 +2441,728 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setShowEstimatedInterpolation(enabled: Boolean) {
         _phase5Controls.update { it.copy(showEstimatedInterpolation = enabled) }
+    }
+
+    // Phase 6 Smart Network Optimization & Guided Troubleshooting Actions
+    fun refreshPhase6Optimization() {
+        viewModelScope.launch(Dispatchers.IO) {
+            _phase6State.update { it.copy(isAnalyzing = true) }
+            try {
+                val now = System.currentTimeMillis()
+                val fresh = repository.captureNetworkSnapshot()
+                val dnsSince = hanDatabase.dnsDiagnosticDao().getSince(now - 24L * 60L * 60L * 1000L)
+                val locSummaries = LocationIntelligenceEngine.summarizeAll(
+                    phase5State.value.savedLocations,
+                    phase5State.value.locationMeasurements
+                )
+                val bestHint = locSummaries
+                    .filter { it.avgWifiRssi != null && it.wifiCount >= 1 }
+                    .maxByOrNull { it.avgWifiRssi ?: Double.NEGATIVE_INFINITY }
+                    ?.breadcrumb
+
+                val problems = NetworkProblemDetector.detectProblems(
+                    snapshot = fresh,
+                    recentSignalMeasurements = recentSignalMeasurements.value,
+                    recentDiagnostics = diagnosticSessions.value,
+                    recentDnsRecords = dnsSince,
+                    recentEvents = roomNetworkEvents.value,
+                    recentSpeedTests = roomSpeedTests.value,
+                    locationSummaries = locSummaries,
+                    nowMillis = now
+                )
+                val dismissed = _phase6State.value.dismissedRecommendationIds
+                val recs = OptimizationRecommendationEngine.generate(
+                    problems = problems,
+                    dismissedIds = dismissed,
+                    bestSavedLocationHint = bestHint
+                )
+                val netLabel = OptimizationBaselineCollector.transportLabel(fresh)
+                val qualityLabel = when {
+                    !fresh.isOnline -> "Offline"
+                    !fresh.isValidated -> "Connected (No Internet)"
+                    problems.any { it.severity == OptimizationPriority.CRITICAL } -> "Critical Issues"
+                    problems.any { it.severity == OptimizationPriority.HIGH } -> "Needs Attention"
+                    problems.isNotEmpty() -> "Minor Issues"
+                    else -> "Healthy"
+                }
+
+                _phase6State.update {
+                    it.copy(
+                        currentNetworkLabel = if (fresh.primaryNetworkName.isNotBlank()) "$netLabel • ${fresh.primaryNetworkName}" else netLabel,
+                        currentQualityLabel = qualityLabel,
+                        isOnline = fresh.isOnline,
+                        isValidated = fresh.isValidated,
+                        lastAnalyzedAtMillis = now,
+                        detectedProblems = problems,
+                        recommendations = recs,
+                        bestSavedLocationHint = bestHint,
+                        isAnalyzing = false
+                    )
+                }
+            } catch (_: Exception) {
+                _phase6State.update { it.copy(isAnalyzing = false) }
+            }
+        }
+    }
+
+    fun startGuidedWorkflowFromRecommendation(rec: SmartOptimizationRecommendation) {
+        val problem = _phase6State.value.detectedProblems.firstOrNull { it.problemKey == rec.problemKey }
+            ?: DetectedNetworkProblem(
+                problemKey = rec.problemKey,
+                type = rec.problemType,
+                title = rec.problemTitle,
+                severity = rec.priority,
+                affectedMetric = rec.problemType.label,
+                observedEvidence = rec.evidence,
+                possibleCauses = listOf(rec.possibleCause),
+                sampleCount = 1,
+                detectedAtMillis = System.currentTimeMillis()
+            )
+        startGuidedWorkflowInternal(problem, rec.id, rec.workflowType)
+    }
+
+    fun startGeneralGuidedWorkflow() {
+        val synthetic = DetectedNetworkProblem(
+            problemKey = "general_check",
+            type = ProblemType.HIGH_LATENCY,
+            title = "General Network Check",
+            severity = OptimizationPriority.INFORMATIONAL,
+            affectedMetric = "Overall Connection",
+            observedEvidence = "User-initiated guided optimization check.",
+            possibleCauses = listOf("Checking baseline signal, congestion, and response stability."),
+            sampleCount = 1,
+            detectedAtMillis = System.currentTimeMillis()
+        )
+        startGuidedWorkflowInternal(synthetic, null, TroubleshootingWorkflowType.GENERAL_OPTIMIZATION)
+    }
+
+    private fun startGuidedWorkflowInternal(
+        problem: DetectedNetworkProblem,
+        recId: String?,
+        workflowType: TroubleshootingWorkflowType
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val fresh = repository.captureNetworkSnapshot()
+            val baseline = OptimizationBaselineCollector.captureFromSnapshot(
+                snapshot = fresh,
+                recentDiagnostic = diagnosticSessions.value.firstOrNull(),
+                recentSpeedTest = roomSpeedTests.value.firstOrNull(),
+                healthReport = phase3State.value.healthReport
+            )
+            val sessionId = optimizationHistoryRepo.startSession(
+                problem = problem,
+                recommendationId = recId,
+                workflowType = workflowType,
+                baseline = baseline
+            )
+            val wf = TroubleshootingWorkflowEngine.startWorkflow(
+                sessionId = sessionId,
+                problem = problem,
+                workflowType = workflowType,
+                baseline = baseline,
+                bestLocationHint = _phase6State.value.bestSavedLocationHint
+            )
+            _phase6State.update { it.copy(activeWorkflow = wf) }
+            feedbackManager.showInfo("Optimization started")
+        }
+    }
+
+    fun resumeOptimizationSession(session: OptimizationSessionEntity) {
+        val wf = TroubleshootingWorkflowEngine.resumeWorkflow(
+            sessionId = session.id,
+            problemKey = session.problemKey,
+            problemType = ProblemType.fromKey(session.problemType),
+            problemTitle = session.problemTitle,
+            workflowType = TroubleshootingWorkflowType.fromKey(session.workflowType),
+            savedStepIndex = session.currentStepIndex,
+            bestLocationHint = _phase6State.value.bestSavedLocationHint
+        )
+        _phase6State.update { it.copy(activeWorkflow = wf) }
+        feedbackManager.showInfo("Workflow resumed")
+    }
+
+    fun executeCurrentWorkflowStep() {
+        val wf = _phase6State.value.activeWorkflow ?: return
+        val step = wf.currentStep ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            when (step.kind) {
+                WorkflowStepKind.AUTO_CHECK -> {
+                    _phase6State.update { it.copy(activeWorkflow = wf.copy(isRunningCheck = true)) }
+                    val fresh = repository.captureNetworkSnapshot()
+                    val captured = OptimizationBaselineCollector.captureFromSnapshot(
+                        snapshot = fresh,
+                        recentDiagnostic = diagnosticSessions.value.firstOrNull(),
+                        recentSpeedTest = roomSpeedTests.value.firstOrNull(),
+                        healthReport = phase3State.value.healthReport
+                    )
+                    val note = OptimizationBaselineCollector.summarizeBaseline(captured)
+                    val updated = TroubleshootingWorkflowEngine.advanceAfterComplete(
+                        state = wf,
+                        stepIndex = step.index,
+                        note = note,
+                        updatedBaseline = wf.baseline ?: captured
+                    )
+                    optimizationHistoryRepo.recordStepAction(
+                        sessionId = wf.sessionId,
+                        stepIndex = step.index,
+                        actionType = step.kind.name,
+                        actionDescription = step.title,
+                        isUserAction = false,
+                        status = "COMPLETED"
+                    )
+                    optimizationHistoryRepo.updateProgress(wf.sessionId, updated.currentStepIndex, updated.baseline)
+                    _phase6State.update { it.copy(activeWorkflow = updated) }
+                    feedbackManager.showSuccess("Diagnostics completed")
+                }
+
+                WorkflowStepKind.SETTINGS_INTENT -> {
+                    val action = step.safeAction ?: SafeActionType.OPEN_WIFI_SETTINGS
+                    val res = SafeNetworkActionManager.launch(getApplication(), action)
+                    val statusStr = res.outcome.storageKey
+                    val updated = TroubleshootingWorkflowEngine.advanceAfterComplete(
+                        state = wf,
+                        stepIndex = step.index,
+                        note = res.message
+                    )
+                    optimizationHistoryRepo.recordStepAction(
+                        sessionId = wf.sessionId,
+                        stepIndex = step.index,
+                        actionType = action.storageKey,
+                        actionDescription = step.title,
+                        isUserAction = true,
+                        status = statusStr,
+                        failureReason = if (res.outcome == SafeActionLaunchOutcome.UNAVAILABLE) res.message else null
+                    )
+                    optimizationHistoryRepo.updateProgress(wf.sessionId, updated.currentStepIndex)
+                    _phase6State.update { it.copy(activeWorkflow = updated) }
+                    if (res.outcome == SafeActionLaunchOutcome.UNAVAILABLE) {
+                        feedbackManager.showWarning("Action unavailable")
+                    } else {
+                        feedbackManager.showInfo("Settings opened")
+                    }
+                }
+
+                WorkflowStepKind.USER_ACTION -> {
+                    val updated = TroubleshootingWorkflowEngine.advanceAfterComplete(
+                        state = wf,
+                        stepIndex = step.index,
+                        note = "Confirmed manually"
+                    )
+                    optimizationHistoryRepo.recordStepAction(
+                        sessionId = wf.sessionId,
+                        stepIndex = step.index,
+                        actionType = step.kind.name,
+                        actionDescription = step.title,
+                        isUserAction = true,
+                        status = "COMPLETED"
+                    )
+                    optimizationHistoryRepo.updateProgress(wf.sessionId, updated.currentStepIndex)
+                    _phase6State.update { it.copy(activeWorkflow = updated) }
+                    feedbackManager.showInfo("Action completed")
+                }
+
+                WorkflowStepKind.COMPARE_RESULT -> {
+                    _phase6State.update { it.copy(isVerifying = true, activeWorkflow = wf.copy(isRunningCheck = true)) }
+                    val fresh = repository.captureNetworkSnapshot()
+                    val after = OptimizationBaselineCollector.captureFromSnapshot(
+                        snapshot = fresh,
+                        recentDiagnostic = diagnosticSessions.value.firstOrNull(),
+                        recentSpeedTest = roomSpeedTests.value.firstOrNull(),
+                        healthReport = phase3State.value.healthReport
+                    )
+                    val baseline = wf.baseline ?: after
+                    val comparison = OptimizationVerificationEngine.compare(baseline, after)
+                    optimizationHistoryRepo.recordStepAction(
+                        sessionId = wf.sessionId,
+                        stepIndex = step.index,
+                        actionType = step.kind.name,
+                        actionDescription = step.title,
+                        isUserAction = false,
+                        status = "COMPLETED"
+                    )
+                    optimizationHistoryRepo.completeSession(wf.sessionId, comparison)
+                    val updated = TroubleshootingWorkflowEngine.advanceAfterComplete(
+                        state = wf,
+                        stepIndex = step.index,
+                        note = comparison.outcome.label,
+                        comparison = comparison
+                    )
+                    _phase6State.update {
+                        it.copy(
+                            activeWorkflow = updated,
+                            latestComparison = comparison,
+                            isVerifying = false
+                        )
+                    }
+                    when (comparison.outcome) {
+                        OptimizationOutcome.IMPROVED -> feedbackManager.showSuccess("Performance improved")
+                        OptimizationOutcome.NO_SIGNIFICANT_CHANGE -> feedbackManager.showInfo("No significant change")
+                        else -> feedbackManager.showInfo("Comparison completed")
+                    }
+                    refreshPhase6Optimization()
+                }
+            }
+        }
+    }
+
+    fun skipCurrentWorkflowStep() {
+        val wf = _phase6State.value.activeWorkflow ?: return
+        val step = wf.currentStep ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            val updated = TroubleshootingWorkflowEngine.advanceAfterSkip(wf, step.index)
+            optimizationHistoryRepo.recordStepAction(
+                sessionId = wf.sessionId,
+                stepIndex = step.index,
+                actionType = step.kind.name,
+                actionDescription = step.title,
+                isUserAction = true,
+                status = "SKIPPED"
+            )
+            optimizationHistoryRepo.updateProgress(wf.sessionId, updated.currentStepIndex)
+            _phase6State.update { it.copy(activeWorkflow = updated) }
+        }
+    }
+
+    fun cancelActiveWorkflow() {
+        val wf = _phase6State.value.activeWorkflow ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            if (wf.latestComparison == null) {
+                optimizationHistoryRepo.cancelSession(wf.sessionId)
+                feedbackManager.showInfo("Optimization cancelled")
+            }
+            _phase6State.update { it.copy(activeWorkflow = null) }
+        }
+    }
+
+    fun launchSafeSystemAction(action: SafeActionType) {
+        val res = SafeNetworkActionManager.launch(getApplication(), action)
+        when (res.outcome) {
+            SafeActionLaunchOutcome.UNAVAILABLE -> feedbackManager.showWarning("Action unavailable")
+            else -> feedbackManager.showInfo("Settings opened")
+        }
+    }
+
+    fun dismissPhase6Recommendation(recId: String) {
+        _phase6State.update { current ->
+            val updatedDismissed = current.dismissedRecommendationIds + recId
+            current.copy(
+                dismissedRecommendationIds = updatedDismissed,
+                recommendations = current.recommendations.filterNot { it.id == recId }
+            )
+        }
+    }
+
+    fun deleteOptimizationHistorySession(sessionId: Long) {
+        viewModelScope.launch(Dispatchers.IO) {
+            optimizationHistoryRepo.deleteSession(sessionId)
+            feedbackManager.showInfo("Record deleted")
+        }
+    }
+
+    fun clearOptimizationHistory() {
+        viewModelScope.launch(Dispatchers.IO) {
+            optimizationHistoryRepo.clearAllHistory()
+            feedbackManager.showInfo("History cleared")
+        }
+    }
+
+    // ==================== Phase 7 Smart Alerts & Widget Preferences ====================
+
+    fun runPhase7AlertCheckNow() {
+        viewModelScope.launch(Dispatchers.IO) {
+            NetworkNotificationManager.ensureChannels(getApplication())
+            val emitted = BackgroundMonitoringManager.evaluateAndDispatchAlerts(getApplication())
+            if (emitted.isEmpty()) {
+                feedbackManager.showInfo("No new alerts")
+            } else {
+                feedbackManager.showInfo("${emitted.size} alert update(s)")
+            }
+        }
+    }
+
+    fun updatePhase7Rules(transform: (AlertRuleSettings) -> AlertRuleSettings) {
+        alertRuleRepo.updateRules(transform)
+        val updated = alertRuleRepo.getRules()
+        BackgroundMonitoringManager.applySettings(getApplication(), updated)
+    }
+
+    fun updatePhase7WidgetPrefs(transform: (WidgetDisplayPreferences) -> WidgetDisplayPreferences) {
+        alertRuleRepo.updateWidgetPrefs(transform)
+        viewModelScope.launch(Dispatchers.IO) {
+            HanWidgetUpdater.updateAllWidgets(getApplication(), measureFreshDelta = false)
+            feedbackManager.showSuccess("Widgets updated")
+        }
+    }
+
+    fun resolvePhase7Alert(id: Long) {
+        viewModelScope.launch(Dispatchers.IO) {
+            notificationHistoryRepo.resolveAlertById(id)
+            feedbackManager.showSuccess("Alert resolved")
+        }
+    }
+
+    fun deletePhase7Alert(id: Long) {
+        viewModelScope.launch(Dispatchers.IO) {
+            notificationHistoryRepo.deleteAlert(id)
+            feedbackManager.showInfo("Alert deleted")
+        }
+    }
+
+    fun clearPhase7AlertHistory() {
+        viewModelScope.launch(Dispatchers.IO) {
+            notificationHistoryRepo.clearAll()
+            feedbackManager.showInfo("Alert history cleared")
+        }
+    }
+
+    fun selectPhase7HistoryCategory(category: AlertCategory?) {
+        _phase7UiOverrides.update { it.copy(selectedCategory = category) }
+    }
+
+    fun togglePhase7ShowOnlyActive(onlyActive: Boolean) {
+        _phase7UiOverrides.update { it.copy(showOnlyActive = onlyActive) }
+    }
+
+    fun refreshWidgetsNow() {
+        viewModelScope.launch(Dispatchers.IO) {
+            HanWidgetUpdater.updateAllWidgets(getApplication(), measureFreshDelta = true)
+            feedbackManager.showSuccess("Widgets refreshed")
+        }
+    }
+
+    fun onNotificationPermissionChanged(granted: Boolean) {
+        _phase7UiOverrides.update { it.copy(hasPermission = granted) }
+    }
+
+    // ==================== Phase 8 Network Usage Analytics ====================
+
+    fun selectUsagePeriod(period: UsagePeriod) {
+        _phase8UiOverrides.update { it.copy(period = period) }
+        refreshPhase8AppUsageIfPermitted()
+    }
+
+    fun selectUsageNetworkFilter(filter: UsageNetworkFilter) {
+        _phase8UiOverrides.update { it.copy(networkFilter = filter) }
+        refreshPhase8AppUsageIfPermitted()
+    }
+
+    fun selectUsageCustomDateRange(startMillis: Long, endMillis: Long) {
+        _phase8UiOverrides.update {
+            it.copy(
+                period = UsagePeriod.CUSTOM,
+                customStartMillis = startMillis,
+                customEndMillis = endMillis
+            )
+        }
+        refreshPhase8AppUsageIfPermitted()
+    }
+
+    fun syncPhase8UsageNow() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val activeMonitoringId = phase1State.value.activeSessionId
+            val outcome = usageRepository.sampleAndRecord(
+                activeTransport = snapshot.value.transport,
+                monitoringSessionId = activeMonitoringId
+            )
+            val hasExact = usageRepository.networkStatsProvider.hasUsageAccessPermission()
+            _phase8UiOverrides.update {
+                it.copy(
+                    isTrackingSupported = outcome.isSupported,
+                    isUsingExactStats = hasExact
+                )
+            }
+            refreshPhase8AppUsageIfPermitted()
+            // Evaluate advisory limit alerts through Phase 7 pipeline
+            val now = System.currentTimeMillis()
+            val buckets = usageRepository.getAllBucketsSnapshot()
+            val today = UsageAnalyticsEngine.buildSummary(UsagePeriod.DAILY, buckets, UsageNetworkFilter.ALL, now).totals
+            val week = UsageAnalyticsEngine.buildSummary(UsagePeriod.WEEKLY, buckets, UsageNetworkFilter.ALL, now).totals
+            val month = UsageAnalyticsEngine.buildSummary(UsagePeriod.MONTHLY, buckets, UsageNetworkFilter.ALL, now)
+            val settings = usageRepository.limitRepo.getSettings()
+            val progress = UsageLimitEvaluator.buildProgress(
+                settings = settings,
+                todayTotals = today,
+                weekTotals = week,
+                monthTotals = month.totals,
+                monthWifiTotals = month.wifiTotals,
+                monthMobileTotals = month.mobileTotals,
+                nowMillis = now
+            )
+            val crossed = UsageLimitEvaluator.evaluateAlerts(
+                settings = settings,
+                progressList = progress,
+                hasFired = { scope, key, threshold -> usageRepository.limitRepo.hasFiredThreshold(scope, key, threshold) },
+                markFired = { scope, key, threshold -> usageRepository.limitRepo.markThresholdFired(scope, key, threshold) },
+                nowMillis = now
+            )
+            if (crossed.isNotEmpty()) {
+                val rules = alertRuleRepo.getRules()
+                crossed.forEach { event ->
+                    val suppressed = QuietHoursEvaluator.shouldSuppressNotification(rules, event.severity, event.timestampMillis)
+                    val notified = if (!suppressed) NetworkNotificationManager.postAlert(getApplication(), event, rules) else false
+                    runCatching { notificationHistoryRepo.recordEvent(event, notified, suppressed) }
+                }
+            }
+            feedbackManager.showInfo(
+                when {
+                    !outcome.isSupported -> "Traffic counters unavailable"
+                    outcome.isFirstBaseline -> "Usage baseline recorded"
+                    outcome.wasCounterReset -> "Counter reset handled"
+                    else -> "Usage synced"
+                }
+            )
+        }
+    }
+
+    fun refreshPhase8AppUsageIfPermitted() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val overrides = _phase8UiOverrides.value
+            val (start, end) = UsageAnalyticsEngine.periodBounds(
+                period = overrides.period,
+                nowMillis = System.currentTimeMillis(),
+                customStartMillis = overrides.customStartMillis,
+                customEndMillis = overrides.customEndMillis
+            )
+            val (availability, entries) = usageRepository.networkStatsProvider.queryAppUsage(
+                startMillis = start,
+                endMillis = end,
+                networkFilter = overrides.networkFilter
+            )
+            _phase8UiOverrides.update {
+                it.copy(
+                    appAvailability = availability,
+                    appEntries = entries,
+                    isUsingExactStats = availability == AppUsageAvailability.AVAILABLE
+                )
+            }
+        }
+    }
+
+    fun updatePhase8Limits(transform: (UsageLimitSettings) -> UsageLimitSettings) {
+        usageRepository.limitRepo.updateSettings(transform)
+    }
+
+    fun openUsageAccessSettings() {
+        val opened = usageRepository.networkStatsProvider.openUsageAccessSettings()
+        if (!opened) {
+            feedbackManager.showWarning("Usage Access settings unavailable")
+        }
+    }
+
+    fun clearPhase8UsageHistory() {
+        viewModelScope.launch(Dispatchers.IO) {
+            usageRepository.clearAllUsageHistory()
+        }
+    }
+
+    fun refreshPhase9Baseline() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val snap = snapshot.value
+            val events = hanDatabase.networkEventDao().getAllSnapshot()
+            val signals = recentSignalMeasurements.value
+            val sessions = hanDatabase.diagnosticSessionDao()
+                .getSince(System.currentTimeMillis() - 7L * 24L * 60L * 60L * 1000L)
+            val latestSpeed = roomSpeedTests.value.firstOrNull {
+                it.testStatus.equals("COMPLETED", true) || it.downloadAverageMbps != null
+            }
+            val latestSession = sessions.lastOrNull()
+            val stability = StabilityAnalyzer.analyze(events, signals, sessions)
+            val inputs = HealthEvaluationInputs(
+                latencyMs = latestSession?.averageLatency,
+                packetLossPercent = latestSession?.packetLossOrProbeFailureRate,
+                dnsResolved = latestSession?.dnsStatus?.let { !it.contains("fail", ignoreCase = true) },
+                dnsMs = null,
+                downloadMbps = latestSpeed?.downloadAverageMbps,
+                uploadMbps = latestSpeed?.uploadAverageMbps,
+                stabilityPercent = stability.stabilityPercent,
+                interruptionCount = stability.interruptionCount
+            )
+            val scoreResult = NetworkHealthScorer.evaluate(snap, inputs)
+            val detection = HealthProblemDetector.detect(snap, inputs, stability)
+            _phase9WorkingState.update {
+                if (it.progress.isRunning) it
+                else it.copy(
+                    scoreResult = scoreResult,
+                    issues = detection.issues,
+                    recommendations = detection.recommendations,
+                    stabilityReport = stability
+                )
+            }
+        }
+    }
+
+    fun runOneTapDiagnosis() {
+        if (phase9DiagnosisJob?.isActive == true) return
+        phase9DiagnosisJob = viewModelScope.launch(Dispatchers.IO) {
+            val snap = snapshot.value
+            val events = hanDatabase.networkEventDao().getAllSnapshot()
+            val signals = recentSignalMeasurements.value
+            val sessions = hanDatabase.diagnosticSessionDao()
+                .getSince(System.currentTimeMillis() - 7L * 24L * 60L * 60L * 1000L)
+            val latestSpeed = roomSpeedTests.value.firstOrNull {
+                it.testStatus.equals("COMPLETED", true) || it.downloadAverageMbps != null
+            }
+
+            runCatching {
+                oneTapDiagnosisRunner.run(
+                    snapshot = snap,
+                    recentEvents = events,
+                    recentSignals = signals,
+                    recentSessions = sessions,
+                    latestSpeedTest = latestSpeed,
+                    pingHost = settings.value.defaultPingHost.ifBlank { "1.1.1.1" },
+                    onProgress = { progress ->
+                        _phase9WorkingState.update { it.copy(progress = progress) }
+                    }
+                )
+            }.onSuccess { output ->
+                _phase9WorkingState.update {
+                    it.copy(
+                        scoreResult = output.scoreResult,
+                        issues = output.issues,
+                        recommendations = output.recommendations,
+                        stabilityReport = output.stabilityReport,
+                        lastDiagnosedMillis = output.savedReport.timestamp,
+                        lastAlertMessage = output.alertSentMessage
+                    )
+                }
+                feedbackManager.showSuccess("Health: ${output.scoreResult.overallScore}/100 (${output.scoreResult.status.label})")
+            }.onFailure { err ->
+                _phase9WorkingState.update {
+                    it.copy(
+                        progress = OneTapDiagnosisProgress(
+                            isRunning = false,
+                            statusMessage = "Diagnosis interrupted.",
+                            errorMessage = err.message ?: "Unable to complete diagnostic checks."
+                        )
+                    )
+                }
+                feedbackManager.showWarning("Diagnosis failed")
+            }
+        }
+    }
+
+    fun toggleCompareHealthReport(reportId: Long) {
+        _phase9WorkingState.update { state ->
+            val current = state.selectedCompareIds.toMutableSet()
+            if (reportId in current) {
+                current.remove(reportId)
+            } else {
+                if (current.size >= 2) {
+                    current.remove(current.first())
+                }
+                current.add(reportId)
+            }
+            state.copy(selectedCompareIds = current)
+        }
+    }
+
+    fun deleteHealthReport(reportId: Long) {
+        viewModelScope.launch(Dispatchers.IO) {
+            healthReportRepo.deleteById(reportId)
+            feedbackManager.showInfo("Report deleted")
+        }
+    }
+
+    fun clearHealthReports() {
+        viewModelScope.launch(Dispatchers.IO) {
+            healthReportRepo.deleteAll()
+            _phase9WorkingState.update { it.copy(selectedCompareIds = emptySet(), comparison = null) }
+            feedbackManager.showInfo("Health reports cleared")
+        }
+    }
+
+    fun refreshPhase10State() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val ctx = getApplication<Application>()
+            val retention = retentionRepo.getSettings()
+            val battery = BatteryPolicyManager.inspect(ctx, retention.adaptiveBatteryEnabled)
+            val securityChecks = ProductionAuditProvider.runSecurityChecks(ctx, retention)
+            val phaseAudit = ProductionAuditProvider.buildPhaseAudit()
+            _phase10WorkingState.update {
+                it.copy(
+                    batteryStatus = battery,
+                    securityChecks = securityChecks,
+                    phaseAudit = phaseAudit,
+                    isCheckingDb = true
+                )
+            }
+            val dbReport = runCatching { maintenanceManager.inspectDatabase() }
+                .getOrElse { err ->
+                    _phase10WorkingState.value.dbReport.copy(
+                        integrityPassed = false,
+                        integrityMessage = "Inspection failed: ${err.message ?: "error"}",
+                        checkedAtMillis = System.currentTimeMillis()
+                    )
+                }
+            _phase10WorkingState.update {
+                it.copy(
+                    dbReport = dbReport,
+                    isCheckingDb = false
+                )
+            }
+        }
+    }
+
+    fun updateRetentionSettings(transform: (RetentionSettings) -> RetentionSettings) {
+        retentionRepo.updateSettings(transform)
+        val ctx = getApplication<Application>()
+        val updated = retentionRepo.getSettings()
+        _phase10WorkingState.update {
+            it.copy(
+                batteryStatus = BatteryPolicyManager.inspect(ctx, updated.adaptiveBatteryEnabled),
+                securityChecks = ProductionAuditProvider.runSecurityChecks(ctx, updated)
+            )
+        }
+    }
+
+    fun applyRecommendedBatteryIntervals() {
+        val battery = _phase10WorkingState.value.batteryStatus
+        setForegroundTrafficIntervalSec(battery.recommendedForegroundSec)
+        setBackgroundTrafficIntervalSec(battery.recommendedBackgroundSec)
+        updatePhase7Rules { it.copy(backgroundCheckIntervalMinutes = battery.recommendedWorkIntervalMin) }
+        feedbackManager.showSuccess("Applied ${battery.modeLabel} intervals")
+    }
+
+    fun runDbIntegrityCheck() {
+        if (_phase10WorkingState.value.isCheckingDb) return
+        viewModelScope.launch(Dispatchers.IO) {
+            _phase10WorkingState.update { it.copy(isCheckingDb = true) }
+            val report = runCatching { maintenanceManager.inspectDatabase() }
+                .getOrElse { err ->
+                    _phase10WorkingState.value.dbReport.copy(
+                        integrityPassed = false,
+                        integrityMessage = "Check failed: ${err.message ?: "error"}",
+                        checkedAtMillis = System.currentTimeMillis()
+                    )
+                }
+            _phase10WorkingState.update { it.copy(dbReport = report, isCheckingDb = false) }
+            if (report.integrityPassed) {
+                feedbackManager.showSuccess("Database integrity OK (${report.totalRows} rows)")
+            } else {
+                feedbackManager.showWarning("Database check reported an issue")
+            }
+        }
+    }
+
+    fun cleanupExpiredData() {
+        if (_phase10WorkingState.value.isCleaningDb) return
+        viewModelScope.launch(Dispatchers.IO) {
+            _phase10WorkingState.update { it.copy(isCleaningDb = true) }
+            val window = retentionRepo.getSettings().retentionWindow
+            val deleted = runCatching { maintenanceManager.cleanupExpiredRecords(window) }.getOrDefault(0)
+            val refreshed = runCatching { maintenanceManager.inspectDatabase() }
+                .getOrDefault(_phase10WorkingState.value.dbReport)
+            _phase10WorkingState.update {
+                it.copy(
+                    dbReport = refreshed,
+                    isCleaningDb = false
+                )
+            }
+            feedbackManager.showInfo(
+                if (deleted > 0) "Cleaned $deleted expired record(s)" else "No expired records found"
+            )
+        }
     }
 
     fun showFeedback(message: String, type: FeedbackType = FeedbackType.INFO) {

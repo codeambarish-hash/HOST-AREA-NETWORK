@@ -172,6 +172,7 @@ data class NearbyWifiNetwork(
 data class NetworkSnapshot(
     val isOnline: Boolean = false,
     val isValidated: Boolean = false,
+    val isCaptivePortal: Boolean = false,
     val transport: NetworkTransport = NetworkTransport.NONE,
     val activeTransport: String = "Offline",
     val primaryNetworkName: String = "No Active Network",

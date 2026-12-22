@@ -26,6 +26,7 @@ object HanWidgetIntents {
     const val DEST_DASHBOARD = "dashboard"
     const val DEST_WIFI = "wifi"
     const val DEST_HISTORY = "history"
+    const val DEST_ALERTS = "alerts"
 
     const val ACTION_REFRESH_WIDGETS = "com.example.han.widget.ACTION_REFRESH"
     const val ACTION_START_SPEED_TEST = "com.example.han.widget.ACTION_START_SPEED_TEST"
@@ -255,7 +256,11 @@ object HanWidgetUpdater {
             snapshot = snapshot,
             isSpeedTestRunning = prefs.isSpeedTestRunning
         )
-        HanWidgetNotificationHelper.notifyIfConditionChanged(context, status, snapshot.isOnline)
+        // Keep widget condition alerts routed safely through Phase 7 rules
+        val rules = com.example.alerts.AlertRuleRepository(context).getRules()
+        if (rules.alertsMasterEnabled && !com.example.alerts.QuietHoursEvaluator.shouldSuppressNotification(rules, com.example.alerts.AlertSeverity.MEDIUM)) {
+            HanWidgetNotificationHelper.notifyIfConditionChanged(context, status, snapshot.isOnline)
+        }
 
         val testMessage = overrideStatusMessage ?: prefs.lastSpeedTestStatusMessage
         return HanWidgetState(

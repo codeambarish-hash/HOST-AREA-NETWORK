@@ -105,6 +105,7 @@ object HanExportManager {
     )
 
     fun parseImportJson(rawJson: String): Result<ParsedImportPayload> = runCatching {
+        com.example.production.SecurityInputValidator.validateImportPayloadSize(rawJson).getOrThrow()
         val root = JSONObject(rawJson)
         val format = root.optString("format", "")
         if (format.isNotEmpty() && format != EXPORT_FORMAT && format != "han-backup") {
@@ -139,11 +140,8 @@ object HanExportManager {
         )
     }
 
-    fun escapeCsvCell(value: String): String {
-        val needsQuotes = value.contains(',') || value.contains('"') || value.contains('\n') || value.contains('\r')
-        if (!needsQuotes) return value
-        return "\"${value.replace("\"", "\"\"")}\""
-    }
+    fun escapeCsvCell(value: String): String =
+        com.example.production.SecurityInputValidator.sanitizeCsvCell(value)
 
     private fun formatRawNumber(value: Double): String =
         String.format(Locale.US, "%.3f", value).trimEnd('0').trimEnd('.')

@@ -25,18 +25,23 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.DataUsage
+import androidx.compose.material.icons.filled.HealthAndSafety
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PinDrop
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SignalCellularAlt
 import androidx.compose.material.icons.filled.Troubleshoot
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.History
@@ -93,15 +98,20 @@ import com.example.ui.components.HomeScreenWidgetsSheet
 import com.example.ui.components.PlaceDetailBottomSheet
 import com.example.ui.components.SaveCurrentMeasurementBottomSheet
 import com.example.ui.components.SaveOrEditPlaceBottomSheet
+import com.example.ui.screens.DataUsageScreen
 import com.example.ui.screens.DiagnosticsScreen
 import com.example.ui.screens.FloorPlanHeatmapScreen
+import com.example.ui.screens.HealthAssistantScreen
 import com.example.ui.screens.IntelligenceScreen
 import com.example.ui.screens.LocationIntelligenceScreen
 import com.example.ui.screens.MobileSignalScreen
+import com.example.ui.screens.OptimizationScreen
 import com.example.ui.screens.OptimizeNetworkConfirmationDialog
 import com.example.ui.screens.OverviewScreen
+import com.example.ui.screens.ProductionReadinessScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SignalPlacesScreen
+import com.example.ui.screens.SmartAlertsScreen
 import com.example.ui.screens.TestHistoryScreen
 import com.example.ui.screens.WifiAnalyzerScreen
 import com.example.ui.theme.HanTheme
@@ -121,6 +131,11 @@ object HanRoutes {
     const val INTELLIGENCE = "intelligence"
     const val FLOOR_PLAN = "floor_plan"
     const val LOCATION_INTELLIGENCE = "location_intelligence"
+    const val OPTIMIZATION = "optimization"
+    const val SMART_ALERTS = "smart_alerts"
+    const val DATA_USAGE = "data_usage"
+    const val HEALTH_ASSISTANT = "health_assistant"
+    const val PRODUCTION_READINESS = "production_readiness"
 }
 
 private data class NavTab(
@@ -228,6 +243,10 @@ private fun HanAppShell(
                 }
                 onConsumeDeepLink()
             }
+            HanWidgetIntents.DEST_ALERTS -> {
+                navController.navigate(HanRoutes.SMART_ALERTS) { launchSingleTop = true }
+                onConsumeDeepLink()
+            }
             null -> Unit
             else -> onConsumeDeepLink()
         }
@@ -286,6 +305,11 @@ private fun HanAppShell(
     val expandedLatencyRecords by viewModel.expandedLatencyRecords.collectAsStateWithLifecycle()
     val intelligenceState by viewModel.intelligenceState.collectAsStateWithLifecycle()
     val phase5State by viewModel.phase5State.collectAsStateWithLifecycle()
+    val phase6State by viewModel.phase6State.collectAsStateWithLifecycle()
+    val phase7State by viewModel.phase7State.collectAsStateWithLifecycle()
+    val phase8State by viewModel.phase8State.collectAsStateWithLifecycle()
+    val phase9State by viewModel.phase9State.collectAsStateWithLifecycle()
+    val phase10State by viewModel.phase10State.collectAsStateWithLifecycle()
     val recoveryWarning by viewModel.recoveryWarning.collectAsStateWithLifecycle()
     val feedbackMessage by viewModel.feedbackMessage.collectAsStateWithLifecycle()
 
@@ -305,7 +329,12 @@ private fun HanAppShell(
         HanRoutes.MOBILE,
         HanRoutes.INTELLIGENCE,
         HanRoutes.FLOOR_PLAN,
-        HanRoutes.LOCATION_INTELLIGENCE
+        HanRoutes.LOCATION_INTELLIGENCE,
+        HanRoutes.OPTIMIZATION,
+        HanRoutes.SMART_ALERTS,
+        HanRoutes.DATA_USAGE,
+        HanRoutes.HEALTH_ASSISTANT,
+        HanRoutes.PRODUCTION_READINESS
     )
 
     fun navigateTopLevel(route: String) {
@@ -337,6 +366,11 @@ private fun HanAppShell(
         HanRoutes.INTELLIGENCE -> "Network Intelligence"
         HanRoutes.FLOOR_PLAN -> "Floor Plan Heatmap"
         HanRoutes.LOCATION_INTELLIGENCE -> "Location Intelligence"
+        HanRoutes.OPTIMIZATION -> "Network Optimization"
+        HanRoutes.SMART_ALERTS -> "Smart Alerts & Widgets"
+        HanRoutes.DATA_USAGE -> "Data Usage Analytics"
+        HanRoutes.HEALTH_ASSISTANT -> "Health Assistant"
+        HanRoutes.PRODUCTION_READINESS -> "Production Readiness"
         else -> stringResource(R.string.app_name)
     }
 
@@ -410,6 +444,36 @@ private fun HanAppShell(
                         onClick = { navigateSecondary(HanRoutes.FLOOR_PLAN) },
                         icon = { Icon(Icons.Filled.Layers, contentDescription = "Floor Plan") },
                         label = { Text("Floor Plan") }
+                    )
+                    NavigationRailItem(
+                        selected = currentRoute == HanRoutes.OPTIMIZATION,
+                        onClick = { navigateSecondary(HanRoutes.OPTIMIZATION) },
+                        icon = { Icon(Icons.Filled.Build, contentDescription = "Optimize") },
+                        label = { Text("Optimize") }
+                    )
+                    NavigationRailItem(
+                        selected = currentRoute == HanRoutes.SMART_ALERTS,
+                        onClick = { navigateSecondary(HanRoutes.SMART_ALERTS) },
+                        icon = { Icon(Icons.Filled.Notifications, contentDescription = "Alerts") },
+                        label = { Text("Alerts") }
+                    )
+                    NavigationRailItem(
+                        selected = currentRoute == HanRoutes.DATA_USAGE,
+                        onClick = { navigateSecondary(HanRoutes.DATA_USAGE) },
+                        icon = { Icon(Icons.Filled.DataUsage, contentDescription = "Usage") },
+                        label = { Text("Usage") }
+                    )
+                    NavigationRailItem(
+                        selected = currentRoute == HanRoutes.HEALTH_ASSISTANT,
+                        onClick = { navigateSecondary(HanRoutes.HEALTH_ASSISTANT) },
+                        icon = { Icon(Icons.Filled.HealthAndSafety, contentDescription = "Health") },
+                        label = { Text("Health") }
+                    )
+                    NavigationRailItem(
+                        selected = currentRoute == HanRoutes.PRODUCTION_READINESS,
+                        onClick = { navigateSecondary(HanRoutes.PRODUCTION_READINESS) },
+                        icon = { Icon(Icons.Filled.VerifiedUser, contentDescription = "Audit") },
+                        label = { Text("Audit") }
                     )
                 }
                 VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -512,6 +576,26 @@ private fun HanAppShell(
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
+                                }
+                                IconButton(
+                                    onClick = { navigateSecondary(HanRoutes.DATA_USAGE) },
+                                    modifier = Modifier.testTag("top_bar_data_usage_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.DataUsage,
+                                        contentDescription = "Data Usage",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { navigateSecondary(HanRoutes.SMART_ALERTS) },
+                                    modifier = Modifier.testTag("top_bar_alerts_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Notifications,
+                                        contentDescription = "Smart Alerts",
+                                        tint = if (phase7State.activeAlerts.isNotEmpty()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
                                 IconButton(
                                     onClick = { viewModel.toggleQuickTheme(isDark) },
@@ -704,7 +788,9 @@ private fun HanAppShell(
                             onToggleExpandSession = { viewModel.toggleExpandDiagnosticSession(it) },
                             onDeleteSession = { viewModel.deleteDiagnosticSession(it) },
                             onClearDiagnosticHistory = { viewModel.clearDiagnosticHistory() },
-                            onOpenIntelligence = { navigateSecondary(HanRoutes.INTELLIGENCE) }
+                            onOpenIntelligence = { navigateSecondary(HanRoutes.INTELLIGENCE) },
+                            onOpenOptimization = { navigateSecondary(HanRoutes.OPTIMIZATION) },
+                            onOpenHealthAssistant = { navigateSecondary(HanRoutes.HEALTH_ASSISTANT) }
                         )
                     }
                     composable(HanRoutes.SETTINGS) {
@@ -734,7 +820,11 @@ private fun HanAppShell(
                             onNetworkAlertsChange = { viewModel.setNetworkAlertsEnabled(it) },
                             onNotificationPermissionDenied = {
                                 viewModel.showFeedback("Permission required", FeedbackType.WARNING)
-                            }
+                            },
+                            onOpenSmartAlerts = { navigateSecondary(HanRoutes.SMART_ALERTS) },
+                            onOpenDataUsage = { navigateSecondary(HanRoutes.DATA_USAGE) },
+                            onOpenHealthAssistant = { navigateSecondary(HanRoutes.HEALTH_ASSISTANT) },
+                            onOpenProductionReadiness = { navigateSecondary(HanRoutes.PRODUCTION_READINESS) }
                         )
                     }
                     composable(HanRoutes.WIFI) {
@@ -822,6 +912,80 @@ private fun HanAppShell(
                             onMeasureAtLocation = { viewModel.measureAtHierarchicalLocation(it) },
                             onDeleteMeasurementRecord = { viewModel.deleteLocationMeasurementRecord(it) },
                             onOpenFloorPlan = { navigateSecondary(HanRoutes.FLOOR_PLAN) }
+                        )
+                    }
+                    composable(HanRoutes.OPTIMIZATION) {
+                        OptimizationScreen(
+                            state = phase6State,
+                            onRefreshAnalysis = { viewModel.refreshPhase6Optimization() },
+                            onStartWorkflowFromRecommendation = { viewModel.startGuidedWorkflowFromRecommendation(it) },
+                            onStartGeneralWorkflow = { viewModel.startGeneralGuidedWorkflow() },
+                            onResumeSession = { viewModel.resumeOptimizationSession(it) },
+                            onExecuteCurrentStep = { viewModel.executeCurrentWorkflowStep() },
+                            onSkipCurrentStep = { viewModel.skipCurrentWorkflowStep() },
+                            onCancelWorkflow = { viewModel.cancelActiveWorkflow() },
+                            onLaunchSafeAction = { viewModel.launchSafeSystemAction(it) },
+                            onDismissRecommendation = { viewModel.dismissPhase6Recommendation(it) },
+                            onDeleteHistorySession = { viewModel.deleteOptimizationHistorySession(it) },
+                            onClearHistory = { viewModel.clearOptimizationHistory() }
+                        )
+                    }
+                    composable(HanRoutes.SMART_ALERTS) {
+                        SmartAlertsScreen(
+                            uiState = phase7State,
+                            onRunAlertCheckNow = { viewModel.runPhase7AlertCheckNow() },
+                            onUpdateRules = { viewModel.updatePhase7Rules(it) },
+                            onUpdateWidgetPrefs = { viewModel.updatePhase7WidgetPrefs(it) },
+                            onResolveAlert = { viewModel.resolvePhase7Alert(it) },
+                            onDeleteAlert = { viewModel.deletePhase7Alert(it) },
+                            onClearAlertHistory = { viewModel.clearPhase7AlertHistory() },
+                            onSelectHistoryCategory = { viewModel.selectPhase7HistoryCategory(it) },
+                            onToggleShowOnlyActive = { viewModel.togglePhase7ShowOnlyActive(it) },
+                            onRefreshWidgetsNow = { viewModel.refreshWidgetsNow() },
+                            onPermissionResult = { viewModel.onNotificationPermissionChanged(it) },
+                            onShowFeedback = { msg, type -> viewModel.showFeedback(msg, type) }
+                        )
+                    }
+                    composable(HanRoutes.DATA_USAGE) {
+                        LaunchedEffect(Unit) {
+                            viewModel.syncPhase8UsageNow()
+                        }
+                        DataUsageScreen(
+                            uiState = phase8State,
+                            onSelectPeriod = { viewModel.selectUsagePeriod(it) },
+                            onSelectNetworkFilter = { viewModel.selectUsageNetworkFilter(it) },
+                            onSelectCustomDateRange = { s, e -> viewModel.selectUsageCustomDateRange(s, e) },
+                            onRefreshNow = { viewModel.syncPhase8UsageNow() },
+                            onUpdateLimits = { viewModel.updatePhase8Limits(it) },
+                            onOpenUsageAccessSettings = { viewModel.openUsageAccessSettings() },
+                            onClearUsageHistory = { viewModel.clearPhase8UsageHistory() },
+                            onShowFeedback = { msg, type -> viewModel.showFeedback(msg, type) }
+                        )
+                    }
+                    composable(HanRoutes.HEALTH_ASSISTANT) {
+                        LaunchedEffect(Unit) {
+                            viewModel.refreshPhase9Baseline()
+                        }
+                        HealthAssistantScreen(
+                            snapshot = snapshot,
+                            state = phase9State,
+                            onRunDiagnosis = { viewModel.runOneTapDiagnosis() },
+                            onToggleCompareReport = { viewModel.toggleCompareHealthReport(it) },
+                            onDeleteReport = { viewModel.deleteHealthReport(it) },
+                            onClearAllReports = { viewModel.clearHealthReports() }
+                        )
+                    }
+                    composable(HanRoutes.PRODUCTION_READINESS) {
+                        LaunchedEffect(Unit) {
+                            viewModel.refreshPhase10State()
+                        }
+                        ProductionReadinessScreen(
+                            state = phase10State,
+                            onUpdateRetention = { viewModel.updateRetentionSettings(it) },
+                            onRefreshAll = { viewModel.refreshPhase10State() },
+                            onApplyRecommendedBatteryIntervals = { viewModel.applyRecommendedBatteryIntervals() },
+                            onRunDbIntegrityCheck = { viewModel.runDbIntegrityCheck() },
+                            onCleanupExpiredData = { viewModel.cleanupExpiredData() }
                         )
                     }
                 }

@@ -436,3 +436,224 @@ data class LocationMeasurementEntity(
     val longitude: Double? = null
 )
 
+/**
+ * Phase 6: Persistent optimization and guided troubleshooting session.
+ * Supports resuming interrupted workflows across app restarts.
+ */
+@Entity(
+    tableName = "optimization_sessions",
+    indices = [
+        Index(value = ["problemType"]),
+        Index(value = ["status"]),
+        Index(value = ["startedAt"])
+    ]
+)
+data class OptimizationSessionEntity(
+    @PrimaryKey(autoGenerate = true)
+    val id: Long = 0L,
+    val problemKey: String,
+    val problemType: String,
+    val problemTitle: String,
+    val recommendationId: String? = null,
+    val workflowType: String,
+    val currentStepIndex: Int = 0,
+    val status: String, // IN_PROGRESS, COMPLETED, CANCELLED, FAILED
+    val startedAt: Long,
+    val completedAt: Long? = null,
+    val resultClassification: String? = null, // IMPROVED, NO_SIGNIFICANT_CHANGE, DECREASED, INCONCLUSIVE
+    val userConfirmed: Boolean = true,
+    val baselineNetworkType: String? = null,
+    val afterNetworkType: String? = null,
+    val baselineSnapshotSummary: String? = null,
+    val afterSnapshotSummary: String? = null,
+    val userFeedback: String? = null,
+    val failureReason: String? = null
+)
+
+/**
+ * Phase 6: Step/action record belonging to an OptimizationSessionEntity.
+ * Clearly distinguishes automated HAN checks from user-performed system actions.
+ */
+@Entity(
+    tableName = "optimization_actions",
+    indices = [
+        Index(value = ["sessionId"]),
+        Index(value = ["actionStatus"]),
+        Index(value = ["startedAt"])
+    ]
+)
+data class OptimizationActionEntity(
+    @PrimaryKey(autoGenerate = true)
+    val id: Long = 0L,
+    val sessionId: Long,
+    val stepIndex: Int,
+    val actionType: String,
+    val actionDescription: String,
+    val isUserAction: Boolean = false,
+    val actionStatus: String, // COMPLETED, SKIPPED, OPENED_SETTINGS, UNAVAILABLE, FAILED, CANCELLED
+    val startedAt: Long,
+    val completedAt: Long? = null,
+    val failureReason: String? = null
+)
+
+/**
+ * Phase 6: Before-and-after verification comparison linked to an OptimizationSessionEntity.
+ * Reuses existing DiagnosticSessionEntity IDs when available; missing metrics stay strictly null.
+ */
+@Entity(
+    tableName = "optimization_comparisons",
+    indices = [
+        Index(value = ["sessionId"]),
+        Index(value = ["createdAt"])
+    ]
+)
+data class OptimizationComparisonEntity(
+    @PrimaryKey(autoGenerate = true)
+    val id: Long = 0L,
+    val sessionId: Long,
+    val baselineDiagnosticId: Long? = null,
+    val afterDiagnosticId: Long? = null,
+    val baselineNetworkType: String? = null,
+    val afterNetworkType: String? = null,
+    val networkChanged: Boolean = false,
+    val baselineRssi: Int? = null,
+    val afterRssi: Int? = null,
+    val baselineCellularDbm: Int? = null,
+    val afterCellularDbm: Int? = null,
+    val baselineDownloadMbps: Double? = null,
+    val afterDownloadMbps: Double? = null,
+    val baselineUploadMbps: Double? = null,
+    val afterUploadMbps: Double? = null,
+    val baselineLatencyMs: Double? = null,
+    val afterLatencyMs: Double? = null,
+    val baselineJitterMs: Double? = null,
+    val afterJitterMs: Double? = null,
+    val baselineProbeFailureRate: Double? = null,
+    val afterProbeFailureRate: Double? = null,
+    val baselineDnsMs: Double? = null,
+    val afterDnsMs: Double? = null,
+    val comparisonResult: String, // IMPROVED, NO_SIGNIFICANT_CHANGE, DECREASED, INCONCLUSIVE
+    val summaryText: String,
+    val createdAt: Long
+)
+
+/**
+ * Phase 7: Persistent local Room entity storing smart network alerts and notification history.
+ * Tracks ongoing vs resolved status, timestamps, and optional references to Phase 1-6 records.
+ */
+@Entity(
+    tableName = "network_alerts",
+    indices = [
+        Index(value = ["alertKey"]),
+        Index(value = ["category"]),
+        Index(value = ["status"]),
+        Index(value = ["severity"]),
+        Index(value = ["startedAt"])
+    ]
+)
+data class NetworkAlertEntity(
+    @PrimaryKey(autoGenerate = true)
+    val id: Long = 0L,
+    val alertKey: String,
+    val category: String,
+    val title: String,
+    val description: String,
+    val networkType: String,
+    val severity: String,
+    val status: String, // ACTIVE, RESOLVED, SUPPRESSED
+    val startedAt: Long,
+    val resolvedAt: Long? = null,
+    val relatedRecordId: Long? = null,
+    val notified: Boolean = false
+)
+
+/**
+ * Phase 8: Persistent local Room entity storing hourly aggregated data consumption buckets.
+ * Strictly separates device-wide traffic (per WIFI/MOBILE/OTHER classification) from HAN's own UID traffic.
+ * Unique composite index on (hourBucketMillis, networkType) prevents double-counting.
+ */
+@Entity(
+    tableName = "network_usage_buckets",
+    indices = [
+        Index(value = ["hourBucketMillis", "networkType"], unique = true),
+        Index(value = ["hourBucketMillis"]),
+        Index(value = ["networkType"])
+    ]
+)
+data class NetworkUsageBucketEntity(
+    @PrimaryKey(autoGenerate = true)
+    val id: Long = 0L,
+    val hourBucketMillis: Long,
+    val networkType: String, // WIFI, MOBILE, OTHER
+    val rxBytes: Long = 0L,
+    val txBytes: Long = 0L,
+    val totalBytes: Long = 0L,
+    val hanRxBytes: Long = 0L,
+    val hanTxBytes: Long = 0L,
+    val source: String = "TRAFFIC_STATS_DELTA", // TRAFFIC_STATS_DELTA, NETWORK_STATS_MANAGER
+    val isApproximate: Boolean = false,
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+/**
+ * Phase 8: Persistent local Room entity recording data consumed strictly during a single HAN monitoring session.
+ * Kept separate from cumulative device totals so users never confuse session traffic with daily/monthly totals.
+ */
+@Entity(
+    tableName = "network_usage_sessions",
+    indices = [
+        Index(value = ["startedAt"]),
+        Index(value = ["monitoringSessionId"]),
+        Index(value = ["networkType"])
+    ]
+)
+data class NetworkUsageSessionEntity(
+    @PrimaryKey(autoGenerate = true)
+    val id: Long = 0L,
+    val monitoringSessionId: Long? = null,
+    val startedAt: Long,
+    val endedAt: Long? = null,
+    val networkType: String, // WIFI, MOBILE, MIXED, OTHER
+    val rxBytes: Long = 0L,
+    val txBytes: Long = 0L,
+    val hanRxBytes: Long = 0L,
+    val hanTxBytes: Long = 0L,
+    val isApproximate: Boolean = false
+)
+
+/**
+ * Phase 9: Persistent local Room entity storing One-Tap Network Health Diagnostic Reports.
+ * Preserves actual measured snapshot metrics (nullable when unavailable), detected issues,
+ * contextual recommendations, stability percentage, and optional linked diagnostic session ID.
+ */
+@Entity(
+    tableName = "network_health_reports",
+    indices = [
+        Index(value = ["timestamp"]),
+        Index(value = ["networkType"]),
+        Index(value = ["statusLabel"]),
+        Index(value = ["healthScore"])
+    ]
+)
+data class NetworkHealthReportEntity(
+    @PrimaryKey(autoGenerate = true)
+    val id: Long = 0L,
+    val timestamp: Long,
+    val networkType: String,
+    val healthScore: Int,
+    val statusLabel: String, // Excellent, Good, Fair, Poor, No Connection
+    val stabilityPercent: Double? = null,
+    val latencyMs: Double? = null,
+    val packetLossPercent: Double? = null,
+    val dnsMs: Long? = null,
+    val signalDbm: Int? = null,
+    val downloadMbps: Double? = null,
+    val uploadMbps: Double? = null,
+    val interruptionCount: Int = 0,
+    val issueCount: Int = 0,
+    val recommendationCount: Int = 0,
+    val issuesSummary: String = "",
+    val recommendationsSummary: String = "",
+    val summaryText: String = "",
+    val linkedDiagnosticSessionId: Long? = null
+)

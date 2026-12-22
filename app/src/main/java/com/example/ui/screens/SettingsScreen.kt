@@ -92,6 +92,10 @@ fun SettingsScreen(
     onBackgroundIntervalChange: (Int) -> Unit = {},
     onNetworkAlertsChange: (Boolean) -> Unit = {},
     onNotificationPermissionDenied: () -> Unit = {},
+    onOpenSmartAlerts: () -> Unit = {},
+    onOpenDataUsage: () -> Unit = {},
+    onOpenHealthAssistant: () -> Unit = {},
+    onOpenProductionReadiness: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -211,6 +215,94 @@ fun SettingsScreen(
             // Home Screen Widgets (one-tap native pinning)
             item {
                 HomeScreenWidgetsCard(onShowFeedback = onShowFeedback)
+            }
+
+            // Phase 7 Smart Alerts, Quiet Hours & Background Rules shortcut
+            item {
+                HanCard(modifier = Modifier.testTag("settings_smart_alerts_card")) {
+                    Text("Smart Alerts & Background Monitoring", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        text = "Configure alert categories, sensitivity, quiet hours, notification history, and widget display preferences.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Button(
+                        onClick = onOpenSmartAlerts,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("settings_open_smart_alerts_btn")
+                    ) {
+                        Text("Open Smart Alerts & Widget Settings")
+                    }
+                }
+            }
+
+            // Phase 8 Data Usage Analytics & Limits shortcut
+            item {
+                HanCard(modifier = Modifier.testTag("settings_data_usage_card")) {
+                    Text("Data Usage Analytics & Limits", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        text = "Inspect daily, weekly, and monthly consumption, Wi-Fi vs mobile splits, usage patterns, and configurable threshold alerts.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Button(
+                        onClick = onOpenDataUsage,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("settings_open_data_usage_btn")
+                    ) {
+                        Text("Open Data Usage & Limits")
+                    }
+                }
+            }
+
+            // Phase 9 Network Health Assistant & Troubleshooting shortcut
+            item {
+                HanCard(modifier = Modifier.testTag("settings_health_assistant_card")) {
+                    Text("Network Health Assistant", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        text = "Run a one-tap 7-step local diagnosis, view your 0–100 health score, follow troubleshooting guides, and compare saved reports.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Button(
+                        onClick = onOpenHealthAssistant,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("settings_open_health_assistant_btn")
+                    ) {
+                        Text("Open Health Assistant")
+                    }
+                }
+            }
+
+            // Phase 10 Security, Battery & Production Readiness shortcut
+            item {
+                HanCard(modifier = Modifier.testTag("settings_production_readiness_card")) {
+                    Text("Security, Battery & Production Readiness", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        text = "Audit security posture, adaptive battery policy, data retention & integrity checks, app version, and Phase 1–10 status.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Button(
+                        onClick = onOpenProductionReadiness,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("settings_open_production_readiness_btn")
+                    ) {
+                        Text("Open Production Readiness")
+                    }
+                }
             }
 
             // Spec Section 26: Live Monitoring & Data-Use Protection

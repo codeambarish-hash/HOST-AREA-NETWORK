@@ -411,3 +411,172 @@ interface LocationMeasurementDao {
     suspend fun deleteById(id: Long)
 }
 
+@Dao
+interface OptimizationSessionDao {
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insert(session: OptimizationSessionEntity): Long
+
+    @Update
+    suspend fun update(session: OptimizationSessionEntity)
+
+    @Query("SELECT * FROM optimization_sessions ORDER BY startedAt DESC, id DESC LIMIT :limit")
+    fun observeRecent(limit: Int = 100): Flow<List<OptimizationSessionEntity>>
+
+    @Query("SELECT * FROM optimization_sessions WHERE status = 'IN_PROGRESS' ORDER BY startedAt DESC, id DESC LIMIT 1")
+    suspend fun getLatestActive(): OptimizationSessionEntity?
+
+    @Query("SELECT * FROM optimization_sessions WHERE id = :id LIMIT 1")
+    suspend fun getById(id: Long): OptimizationSessionEntity?
+
+    @Query("DELETE FROM optimization_sessions WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM optimization_sessions")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface OptimizationActionDao {
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insert(action: OptimizationActionEntity): Long
+
+    @Query("SELECT * FROM optimization_actions WHERE sessionId = :sessionId ORDER BY stepIndex ASC, startedAt ASC, id ASC")
+    fun observeBySession(sessionId: Long): Flow<List<OptimizationActionEntity>>
+
+    @Query("SELECT * FROM optimization_actions WHERE sessionId = :sessionId ORDER BY stepIndex ASC, startedAt ASC, id ASC")
+    suspend fun getBySession(sessionId: Long): List<OptimizationActionEntity>
+
+    @Query("DELETE FROM optimization_actions WHERE sessionId = :sessionId")
+    suspend fun deleteBySession(sessionId: Long)
+
+    @Query("DELETE FROM optimization_actions")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface OptimizationComparisonDao {
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insert(comparison: OptimizationComparisonEntity): Long
+
+    @Query("SELECT * FROM optimization_comparisons ORDER BY createdAt DESC, id DESC LIMIT :limit")
+    fun observeRecent(limit: Int = 100): Flow<List<OptimizationComparisonEntity>>
+
+    @Query("SELECT * FROM optimization_comparisons WHERE sessionId = :sessionId ORDER BY createdAt DESC, id DESC LIMIT 1")
+    suspend fun getBySession(sessionId: Long): OptimizationComparisonEntity?
+
+    @Query("DELETE FROM optimization_comparisons WHERE sessionId = :sessionId")
+    suspend fun deleteBySession(sessionId: Long)
+
+    @Query("DELETE FROM optimization_comparisons")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface NetworkAlertDao {
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insert(alert: NetworkAlertEntity): Long
+
+    @Update
+    suspend fun update(alert: NetworkAlertEntity)
+
+    @Query("SELECT * FROM network_alerts ORDER BY startedAt DESC, id DESC LIMIT :limit")
+    fun observeRecent(limit: Int = 200): Flow<List<NetworkAlertEntity>>
+
+    @Query("SELECT * FROM network_alerts WHERE status = 'ACTIVE' ORDER BY startedAt DESC, id DESC")
+    fun observeActive(): Flow<List<NetworkAlertEntity>>
+
+    @Query("SELECT * FROM network_alerts WHERE category = :category ORDER BY startedAt DESC, id DESC LIMIT :limit")
+    fun observeByCategory(category: String, limit: Int = 200): Flow<List<NetworkAlertEntity>>
+
+    @Query("SELECT * FROM network_alerts WHERE alertKey = :alertKey AND status = 'ACTIVE' ORDER BY startedAt DESC LIMIT 1")
+    suspend fun getActiveByKey(alertKey: String): NetworkAlertEntity?
+
+    @Query("UPDATE network_alerts SET status = 'RESOLVED', resolvedAt = :resolvedAt WHERE alertKey = :alertKey AND status = 'ACTIVE'")
+    suspend fun resolveActiveByKey(alertKey: String, resolvedAt: Long)
+
+    @Query("UPDATE network_alerts SET status = 'RESOLVED', resolvedAt = :resolvedAt WHERE id = :id")
+    suspend fun resolveById(id: Long, resolvedAt: Long)
+
+    @Query("DELETE FROM network_alerts WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM network_alerts")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface NetworkUsageBucketDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(bucket: NetworkUsageBucketEntity): Long
+
+    @Query("SELECT * FROM network_usage_buckets WHERE hourBucketMillis = :hourBucketMillis AND networkType = :networkType LIMIT 1")
+    suspend fun getBucket(hourBucketMillis: Long, networkType: String): NetworkUsageBucketEntity?
+
+    @Query(
+        "SELECT * FROM network_usage_buckets " +
+            "WHERE hourBucketMillis >= :startMillis AND hourBucketMillis <= :endMillis " +
+            "ORDER BY hourBucketMillis ASC, networkType ASC"
+    )
+    fun observeRange(startMillis: Long, endMillis: Long): Flow<List<NetworkUsageBucketEntity>>
+
+    @Query(
+        "SELECT * FROM network_usage_buckets " +
+            "WHERE hourBucketMillis >= :startMillis AND hourBucketMillis <= :endMillis " +
+            "ORDER BY hourBucketMillis ASC, networkType ASC"
+    )
+    suspend fun getRangeSnapshot(startMillis: Long, endMillis: Long): List<NetworkUsageBucketEntity>
+
+    @Query("SELECT * FROM network_usage_buckets ORDER BY hourBucketMillis DESC LIMIT :limit")
+    fun observeRecent(limit: Int = 720): Flow<List<NetworkUsageBucketEntity>>
+
+    @Query("SELECT * FROM network_usage_buckets ORDER BY hourBucketMillis ASC")
+    suspend fun getAllSnapshot(): List<NetworkUsageBucketEntity>
+
+    @Query("DELETE FROM network_usage_buckets WHERE hourBucketMillis < :olderThanMillis")
+    suspend fun deleteOlderThan(olderThanMillis: Long)
+
+    @Query("DELETE FROM network_usage_buckets")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface NetworkUsageSessionDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(session: NetworkUsageSessionEntity): Long
+
+    @Update
+    suspend fun update(session: NetworkUsageSessionEntity)
+
+    @Query("SELECT * FROM network_usage_sessions ORDER BY startedAt DESC, id DESC LIMIT :limit")
+    fun observeRecent(limit: Int = 50): Flow<List<NetworkUsageSessionEntity>>
+
+    @Query("SELECT * FROM network_usage_sessions WHERE monitoringSessionId = :monitoringSessionId LIMIT 1")
+    suspend fun getByMonitoringSession(monitoringSessionId: Long): NetworkUsageSessionEntity?
+
+    @Query("SELECT * FROM network_usage_sessions ORDER BY startedAt DESC, id DESC LIMIT 1")
+    suspend fun getLatestSnapshot(): NetworkUsageSessionEntity?
+
+    @Query("DELETE FROM network_usage_sessions")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface NetworkHealthReportDao {
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insert(report: NetworkHealthReportEntity): Long
+
+    @Query("SELECT * FROM network_health_reports ORDER BY timestamp DESC, id DESC LIMIT :limit")
+    fun observeRecent(limit: Int = 100): Flow<List<NetworkHealthReportEntity>>
+
+    @Query("SELECT * FROM network_health_reports ORDER BY timestamp DESC, id DESC LIMIT 1")
+    suspend fun getLatestSnapshot(): NetworkHealthReportEntity?
+
+    @Query("SELECT * FROM network_health_reports ORDER BY timestamp DESC, id DESC")
+    suspend fun getAllSnapshot(): List<NetworkHealthReportEntity>
+
+    @Query("DELETE FROM network_health_reports WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM network_health_reports")
+    suspend fun deleteAll()
+}

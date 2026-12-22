@@ -73,6 +73,7 @@ class NetworkMonitoringService : Service() {
             updateNotificationSafely(state)
         }
 
+        com.example.alerts.BackgroundMonitoringManager.isForegroundServiceRunning = true
         serviceScope.launch {
             engine.start()
         }
@@ -81,6 +82,7 @@ class NetworkMonitoringService : Service() {
     }
 
     override fun onDestroy() {
+        com.example.alerts.BackgroundMonitoringManager.isForegroundServiceRunning = false
         HanMonitoringHolder.setNotificationCallback(null)
         serviceScope.cancel()
         super.onDestroy()

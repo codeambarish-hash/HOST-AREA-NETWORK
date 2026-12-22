@@ -43,6 +43,7 @@ class HanWidgetSystemReceiver : BroadcastReceiver() {
             }
             Intent.ACTION_BOOT_COMPLETED,
             Intent.ACTION_MY_PACKAGE_REPLACED -> {
+                com.example.alerts.BackgroundMonitoringManager.restoreAfterBootIfEnabled(context)
                 if (HanWidgetUpdater.hasAnyWidgets(context)) {
                     HanWidgetUpdater.schedulePeriodicRefresh(context)
                     HanWidgetUpdater.enqueueOneTimeRefresh(context, measureFreshDelta = false)

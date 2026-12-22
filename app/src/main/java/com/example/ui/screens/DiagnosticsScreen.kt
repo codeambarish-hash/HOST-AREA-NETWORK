@@ -4,13 +4,16 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.Lan
+import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -64,6 +67,8 @@ fun DiagnosticsScreen(
     onDeleteSession: (Long) -> Unit,
     onClearDiagnosticHistory: () -> Unit,
     onOpenIntelligence: () -> Unit = {},
+    onOpenOptimization: () -> Unit = {},
+    onOpenHealthAssistant: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val unavailable = stringResource(R.string.unavailable_on_device)
@@ -118,8 +123,23 @@ fun DiagnosticsScreen(
                             onClick = onOpenIntelligence,
                             modifier = Modifier.testTag("diagnostics_open_intelligence")
                         ) {
-                            Text("Insights")
+                            Text("Insights", maxLines = 1)
                         }
+                        OutlinedButton(
+                            onClick = onOpenOptimization,
+                            modifier = Modifier.testTag("diagnostics_open_optimization")
+                        ) {
+                            Text("Optimize", maxLines = 1)
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Button(
+                        onClick = onOpenHealthAssistant,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("diagnostics_open_health_assistant")
+                    ) {
+                        Text("Health Assistant & One-Tap Diagnose")
                     }
                 }
             }

@@ -262,6 +262,8 @@ class AndroidNetworkMonitor(private val context: Context) {
             capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
         val isValidated = capabilities != null &&
             capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        val isCaptivePortal = capabilities != null &&
+            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL)
         val isWifi = capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
         val isCellular = capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
         val isEthernet = capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true
@@ -392,6 +394,7 @@ class AndroidNetworkMonitor(private val context: Context) {
         return NetworkSnapshot(
             isOnline = isOnline,
             isValidated = isValidated,
+            isCaptivePortal = isCaptivePortal,
             transport = transport,
             activeTransport = transport.label,
             primaryNetworkName = primaryName,

@@ -25,6 +25,7 @@ private fun statusColor(context: Context, tone: WidgetStatusTone): Int = Context
 )
 
 fun buildMiniRemoteViews(context: Context, state: HanWidgetState): RemoteViews {
+    val widgetPrefs = com.example.alerts.AlertRuleRepository(context).getWidgetPrefs()
     val views = RemoteViews(context.packageName, R.layout.widget_han_mini)
     views.setTextViewText(R.id.mini_network_type, state.networkTypeLabel)
     views.setImageViewResource(R.id.mini_status_dot, statusDotRes(state.status.tone))
@@ -39,10 +40,17 @@ fun buildMiniRemoteViews(context: Context, state: HanWidgetState): RemoteViews {
         R.id.mini_upload_rate,
         WidgetStatusFormatter.formatTrafficRate(state.liveUploadMbps, state.isTrafficSupported, compact = true)
     )
-    views.setTextViewText(R.id.mini_signal_text, "Signal: ${state.primarySignalText}")
+    views.setTextViewText(
+        R.id.mini_signal_text,
+        if (widgetPrefs.showSignalOnCompact) "Signal: ${state.primarySignalText}" else state.networkName
+    )
     views.setTextViewText(
         R.id.mini_updated_time,
-        WidgetStatusFormatter.formatTimestampWithSeconds(state.lastUpdatedMillis)
+        if (widgetPrefs.showTimestampOnCompact) {
+            WidgetStatusFormatter.formatTimestampWithSeconds(state.lastUpdatedMillis)
+        } else {
+            ""
+        }
     )
 
     views.setOnClickPendingIntent(
@@ -73,9 +81,11 @@ fun buildNetworkMonitorRemoteViews(context: Context, state: HanWidgetState): Rem
     val cellText = state.cellularSignalLabel?.let { "Cell: $it" } ?: "Cell: --"
     views.setTextViewText(R.id.monitor_wifi_signal, wifiText)
     views.setTextViewText(R.id.monitor_cell_signal, cellText)
+    val widgetPrefs = com.example.alerts.AlertRuleRepository(context).getWidgetPrefs()
+    val updatedLabel = WidgetStatusFormatter.formatTimestampWithSeconds(state.lastUpdatedMillis)
     views.setTextViewText(
         R.id.monitor_updated_time,
-        "Updated ${WidgetStatusFormatter.formatTimestampWithSeconds(state.lastUpdatedMillis)}"
+        if (widgetPrefs.showTrafficSourceLabel) "Device traffic • $updatedLabel" else "Updated $updatedLabel"
     )
 
     views.setOnClickPendingIntent(
@@ -198,20 +208,25 @@ fun buildSpeedometerRemoteViews(
     )
     views.setImageViewBitmap(R.id.speedo_gauge_image, gaugeBitmap)
 
+    val widgetPrefs = com.example.alerts.AlertRuleRepository(context).getWidgetPrefs()
     val dlText = WidgetStatusFormatter.formatTrafficRate(state.liveDownloadMbps, state.isTrafficSupported, compact = true)
     val ulText = WidgetStatusFormatter.formatTrafficRate(state.liveUploadMbps, state.isTrafficSupported, compact = true)
-    views.setTextViewText(R.id.speedo_dl_ul_text, "↓ $dlText   ↑ $ulText")
+    views.setTextViewText(
+        R.id.speedo_dl_ul_text,
+        if (widgetPrefs.showUploadOnSpeedometer) "↓ $dlText   ↑ $ulText" else "↓ $dlText"
+    )
+    val timeLabel = WidgetStatusFormatter.formatTimestampWithSeconds(state.lastUpdatedMillis)
     views.setTextViewText(
         R.id.speedo_updated_time,
-        WidgetStatusFormatter.formatTimestampWithSeconds(state.lastUpdatedMillis)
+        if (widgetPrefs.showTrafficSourceLabel) "Device traffic • $timeLabel" else timeLabel
     )
 
     val lastTestSummary = if (state.lastTestDownloadMbps != null || state.lastTestUploadMbps != null) {
         val d = WidgetStatusFormatter.formatMbpsNumber(state.lastTestDownloadMbps)
         val u = WidgetStatusFormatter.formatMbpsNumber(state.lastTestUploadMbps)
-        "Last test: ↓$d ↑$u Mbps"
+        "Speed test: ↓$d ↑$u Mbps"
     } else {
-        "Last test: --"
+        "Speed test: --"
     }
     views.setTextViewText(R.id.speedo_last_test, lastTestSummary)
     views.setTextViewText(

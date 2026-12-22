@@ -24,9 +24,16 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SavedLocationEntity::class,
         FloorPlanEntity::class,
         MeasurementPointEntity::class,
-        LocationMeasurementEntity::class
+        LocationMeasurementEntity::class,
+        OptimizationSessionEntity::class,
+        OptimizationActionEntity::class,
+        OptimizationComparisonEntity::class,
+        NetworkAlertEntity::class,
+        NetworkUsageBucketEntity::class,
+        NetworkUsageSessionEntity::class,
+        NetworkHealthReportEntity::class
     ],
-    version = 6,
+    version = 10,
     exportSchema = false
 )
 abstract class HanDatabase : RoomDatabase() {
@@ -46,6 +53,13 @@ abstract class HanDatabase : RoomDatabase() {
     abstract fun floorPlanDao(): FloorPlanDao
     abstract fun measurementPointDao(): MeasurementPointDao
     abstract fun locationMeasurementDao(): LocationMeasurementDao
+    abstract fun optimizationSessionDao(): OptimizationSessionDao
+    abstract fun optimizationActionDao(): OptimizationActionDao
+    abstract fun optimizationComparisonDao(): OptimizationComparisonDao
+    abstract fun networkAlertDao(): NetworkAlertDao
+    abstract fun networkUsageBucketDao(): NetworkUsageBucketDao
+    abstract fun networkUsageSessionDao(): NetworkUsageSessionDao
+    abstract fun networkHealthReportDao(): NetworkHealthReportDao
 
     companion object {
         private const val DATABASE_NAME = "han_local_diagnostics.db"
@@ -410,6 +424,223 @@ abstract class HanDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Non-destructive migration from v6 to v7:
+         * - Preserves all existing Phase 1-5 records.
+         * - Creates optimization_sessions, optimization_actions, and optimization_comparisons with indexes.
+         */
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS optimization_sessions (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        problemKey TEXT NOT NULL,
+                        problemType TEXT NOT NULL,
+                        problemTitle TEXT NOT NULL,
+                        recommendationId TEXT,
+                        workflowType TEXT NOT NULL,
+                        currentStepIndex INTEGER NOT NULL,
+                        status TEXT NOT NULL,
+                        startedAt INTEGER NOT NULL,
+                        completedAt INTEGER,
+                        resultClassification TEXT,
+                        userConfirmed INTEGER NOT NULL,
+                        baselineNetworkType TEXT,
+                        afterNetworkType TEXT,
+                        baselineSnapshotSummary TEXT,
+                        afterSnapshotSummary TEXT,
+                        userFeedback TEXT,
+                        failureReason TEXT
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_optimization_sessions_problemType ON optimization_sessions (problemType)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_optimization_sessions_status ON optimization_sessions (status)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_optimization_sessions_startedAt ON optimization_sessions (startedAt)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS optimization_actions (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        sessionId INTEGER NOT NULL,
+                        stepIndex INTEGER NOT NULL,
+                        actionType TEXT NOT NULL,
+                        actionDescription TEXT NOT NULL,
+                        isUserAction INTEGER NOT NULL,
+                        actionStatus TEXT NOT NULL,
+                        startedAt INTEGER NOT NULL,
+                        completedAt INTEGER,
+                        failureReason TEXT
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_optimization_actions_sessionId ON optimization_actions (sessionId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_optimization_actions_actionStatus ON optimization_actions (actionStatus)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_optimization_actions_startedAt ON optimization_actions (startedAt)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS optimization_comparisons (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        sessionId INTEGER NOT NULL,
+                        baselineDiagnosticId INTEGER,
+                        afterDiagnosticId INTEGER,
+                        baselineNetworkType TEXT,
+                        afterNetworkType TEXT,
+                        networkChanged INTEGER NOT NULL,
+                        baselineRssi INTEGER,
+                        afterRssi INTEGER,
+                        baselineCellularDbm INTEGER,
+                        afterCellularDbm INTEGER,
+                        baselineDownloadMbps REAL,
+                        afterDownloadMbps REAL,
+                        baselineUploadMbps REAL,
+                        afterUploadMbps REAL,
+                        baselineLatencyMs REAL,
+                        afterLatencyMs REAL,
+                        baselineJitterMs REAL,
+                        afterJitterMs REAL,
+                        baselineProbeFailureRate REAL,
+                        afterProbeFailureRate REAL,
+                        baselineDnsMs REAL,
+                        afterDnsMs REAL,
+                        comparisonResult TEXT NOT NULL,
+                        summaryText TEXT NOT NULL,
+                        createdAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_optimization_comparisons_sessionId ON optimization_comparisons (sessionId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_optimization_comparisons_createdAt ON optimization_comparisons (createdAt)")
+            }
+        }
+
+        /**
+         * Non-destructive migration from v7 to v8:
+         * - Preserves all existing Phase 1-6 records intact.
+         * - Adds network_alerts table for Phase 7 alert & notification history.
+         */
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS network_alerts (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        alertKey TEXT NOT NULL,
+                        category TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        description TEXT NOT NULL,
+                        networkType TEXT NOT NULL,
+                        severity TEXT NOT NULL,
+                        status TEXT NOT NULL,
+                        startedAt INTEGER NOT NULL,
+                        resolvedAt INTEGER,
+                        relatedRecordId INTEGER,
+                        notified INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_network_alerts_alertKey ON network_alerts (alertKey)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_network_alerts_category ON network_alerts (category)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_network_alerts_status ON network_alerts (status)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_network_alerts_severity ON network_alerts (severity)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_network_alerts_startedAt ON network_alerts (startedAt)")
+            }
+        }
+
+        /**
+         * Non-destructive migration from v8 to v9:
+         * - Preserves all existing Phase 1-7 records intact.
+         * - Adds network_usage_buckets and network_usage_sessions tables for Phase 8 usage analytics.
+         */
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS network_usage_buckets (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        hourBucketMillis INTEGER NOT NULL,
+                        networkType TEXT NOT NULL,
+                        rxBytes INTEGER NOT NULL,
+                        txBytes INTEGER NOT NULL,
+                        totalBytes INTEGER NOT NULL,
+                        hanRxBytes INTEGER NOT NULL,
+                        hanTxBytes INTEGER NOT NULL,
+                        source TEXT NOT NULL,
+                        isApproximate INTEGER NOT NULL,
+                        updatedAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS index_network_usage_buckets_hourBucketMillis_networkType " +
+                        "ON network_usage_buckets (hourBucketMillis, networkType)"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_network_usage_buckets_hourBucketMillis ON network_usage_buckets (hourBucketMillis)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_network_usage_buckets_networkType ON network_usage_buckets (networkType)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS network_usage_sessions (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        monitoringSessionId INTEGER,
+                        startedAt INTEGER NOT NULL,
+                        endedAt INTEGER,
+                        networkType TEXT NOT NULL,
+                        rxBytes INTEGER NOT NULL,
+                        txBytes INTEGER NOT NULL,
+                        hanRxBytes INTEGER NOT NULL,
+                        hanTxBytes INTEGER NOT NULL,
+                        isApproximate INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_network_usage_sessions_startedAt ON network_usage_sessions (startedAt)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_network_usage_sessions_monitoringSessionId ON network_usage_sessions (monitoringSessionId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_network_usage_sessions_networkType ON network_usage_sessions (networkType)")
+            }
+        }
+
+        /**
+         * Non-destructive migration from v9 to v10:
+         * - Preserves all existing Phase 1-8 records intact.
+         * - Adds network_health_reports table for Phase 9 One-Tap Diagnostic Health Reports.
+         */
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS network_health_reports (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        timestamp INTEGER NOT NULL,
+                        networkType TEXT NOT NULL,
+                        healthScore INTEGER NOT NULL,
+                        statusLabel TEXT NOT NULL,
+                        stabilityPercent REAL,
+                        latencyMs REAL,
+                        packetLossPercent REAL,
+                        dnsMs INTEGER,
+                        signalDbm INTEGER,
+                        downloadMbps REAL,
+                        uploadMbps REAL,
+                        interruptionCount INTEGER NOT NULL,
+                        issueCount INTEGER NOT NULL,
+                        recommendationCount INTEGER NOT NULL,
+                        issuesSummary TEXT NOT NULL,
+                        recommendationsSummary TEXT NOT NULL,
+                        summaryText TEXT NOT NULL,
+                        linkedDiagnosticSessionId INTEGER
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_network_health_reports_timestamp ON network_health_reports (timestamp)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_network_health_reports_networkType ON network_health_reports (networkType)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_network_health_reports_statusLabel ON network_health_reports (statusLabel)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_network_health_reports_healthScore ON network_health_reports (healthScore)")
+            }
+        }
+
         @Volatile
         private var INSTANCE: HanDatabase? = null
 
@@ -420,7 +651,17 @@ abstract class HanDatabase : RoomDatabase() {
                     HanDatabase::class.java,
                     DATABASE_NAME
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                    .addMigrations(
+                        MIGRATION_1_2,
+                        MIGRATION_2_3,
+                        MIGRATION_3_4,
+                        MIGRATION_4_5,
+                        MIGRATION_5_6,
+                        MIGRATION_6_7,
+                        MIGRATION_7_8,
+                        MIGRATION_8_9,
+                        MIGRATION_9_10
+                    )
                     .build()
                     .also { INSTANCE = it }
             }
