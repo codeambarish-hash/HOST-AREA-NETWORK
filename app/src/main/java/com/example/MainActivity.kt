@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.PinDrop
 import androidx.compose.material.icons.filled.Refresh
@@ -92,6 +93,7 @@ import com.example.ui.components.PlaceDetailBottomSheet
 import com.example.ui.components.SaveCurrentMeasurementBottomSheet
 import com.example.ui.components.SaveOrEditPlaceBottomSheet
 import com.example.ui.screens.DiagnosticsScreen
+import com.example.ui.screens.IntelligenceScreen
 import com.example.ui.screens.MobileSignalScreen
 import com.example.ui.screens.OptimizeNetworkConfirmationDialog
 import com.example.ui.screens.OverviewScreen
@@ -113,6 +115,7 @@ object HanRoutes {
     const val SETTINGS = "settings"
     const val WIFI = "wifi"
     const val MOBILE = "mobile"
+    const val INTELLIGENCE = "intelligence"
 }
 
 private data class NavTab(
@@ -276,6 +279,7 @@ private fun HanAppShell(
     val expandedDiagSessionId by viewModel.expandedDiagnosticSessionId.collectAsStateWithLifecycle()
     val expandedDnsRecords by viewModel.expandedDnsRecords.collectAsStateWithLifecycle()
     val expandedLatencyRecords by viewModel.expandedLatencyRecords.collectAsStateWithLifecycle()
+    val intelligenceState by viewModel.intelligenceState.collectAsStateWithLifecycle()
     val recoveryWarning by viewModel.recoveryWarning.collectAsStateWithLifecycle()
     val feedbackMessage by viewModel.feedbackMessage.collectAsStateWithLifecycle()
 
@@ -292,7 +296,8 @@ private fun HanAppShell(
 
     val isSecondaryRoute = currentRoute in setOf(
         HanRoutes.WIFI,
-        HanRoutes.MOBILE
+        HanRoutes.MOBILE,
+        HanRoutes.INTELLIGENCE
     )
 
     fun navigateTopLevel(route: String) {
@@ -321,6 +326,7 @@ private fun HanAppShell(
         HanRoutes.SETTINGS -> stringResource(R.string.nav_settings)
         HanRoutes.WIFI -> "Wi-Fi Analyzer"
         HanRoutes.MOBILE -> "Mobile Signal"
+        HanRoutes.INTELLIGENCE -> "Network Intelligence"
         else -> stringResource(R.string.app_name)
     }
 
@@ -382,6 +388,12 @@ private fun HanAppShell(
                         onClick = { navigateSecondary(HanRoutes.MOBILE) },
                         icon = { Icon(Icons.Filled.SignalCellularAlt, contentDescription = "Mobile") },
                         label = { Text("Mobile") }
+                    )
+                    NavigationRailItem(
+                        selected = currentRoute == HanRoutes.INTELLIGENCE,
+                        onClick = { navigateSecondary(HanRoutes.INTELLIGENCE) },
+                        icon = { Icon(Icons.Filled.Insights, contentDescription = "Insights") },
+                        label = { Text("Insights") }
                     )
                 }
                 VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -588,6 +600,7 @@ private fun HanAppShell(
                             onOpenHistory = { navigateTopLevel(HanRoutes.HISTORY) },
                             onOpenWifi = { navigateSecondary(HanRoutes.WIFI) },
                             onOpenMobile = { navigateSecondary(HanRoutes.MOBILE) },
+                            onOpenIntelligence = { navigateSecondary(HanRoutes.INTELLIGENCE) },
                             onOpenWidgets = { showWidgetsSheet = true },
                             phase1State = phase1State,
                             recentNetworkEvents = roomNetworkEvents,
@@ -672,7 +685,8 @@ private fun HanAppShell(
                             onRunHttpsTest = { viewModel.runPhase3HttpsTest() },
                             onToggleExpandSession = { viewModel.toggleExpandDiagnosticSession(it) },
                             onDeleteSession = { viewModel.deleteDiagnosticSession(it) },
-                            onClearDiagnosticHistory = { viewModel.clearDiagnosticHistory() }
+                            onClearDiagnosticHistory = { viewModel.clearDiagnosticHistory() },
+                            onOpenIntelligence = { navigateSecondary(HanRoutes.INTELLIGENCE) }
                         )
                     }
                     composable(HanRoutes.SETTINGS) {
@@ -731,6 +745,20 @@ private fun HanAppShell(
                             onSaveSnapshot = { viewModel.saveUnassignedSnapshot(CaptureMode.CELLULAR_ONLY) },
                             onShowFeedback = { msg, type -> viewModel.showFeedback(msg, type) },
                             persistedSignalHistory = recentSignalMeasurements
+                        )
+                    }
+                    composable(HanRoutes.INTELLIGENCE) {
+                        IntelligenceScreen(
+                            state = intelligenceState,
+                            onRefreshAnalysis = { force -> viewModel.refreshIntelligence(force) },
+                            onUpdateSettings = { viewModel.updateIntelligenceSettings(it) },
+                            onSelectTrendPeriod = { viewModel.selectIntelligenceTrendPeriod(it) },
+                            onSelectTrendMetric = { viewModel.selectIntelligenceTrendMetric(it) },
+                            onSelectComparisonMode = { viewModel.selectIntelligenceComparisonMode(it) },
+                            onDismissInsight = { viewModel.dismissInsight(it) },
+                            onDismissAnomaly = { viewModel.dismissAnomaly(it) },
+                            onDismissRecommendation = { viewModel.dismissRecommendation(it) },
+                            onClearHistory = { viewModel.clearIntelligenceHistory() }
                         )
                     }
                 }

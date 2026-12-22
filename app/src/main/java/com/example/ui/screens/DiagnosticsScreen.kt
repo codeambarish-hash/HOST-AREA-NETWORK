@@ -9,15 +9,18 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.Lan
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.R
@@ -60,6 +63,7 @@ fun DiagnosticsScreen(
     onToggleExpandSession: (Long) -> Unit,
     onDeleteSession: (Long) -> Unit,
     onClearDiagnosticHistory: () -> Unit,
+    onOpenIntelligence: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val unavailable = stringResource(R.string.unavailable_on_device)
@@ -91,6 +95,35 @@ fun DiagnosticsScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            // Shortcut to Phase 4 Local Network Intelligence
+            item {
+                HanCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Insights,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = "Quality score, trends, anomalies & predictions",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedButton(
+                            onClick = onOpenIntelligence,
+                            modifier = Modifier.testTag("diagnostics_open_intelligence")
+                        ) {
+                            Text("Insights")
+                        }
+                    }
+                }
+            }
+
             // H & Controls: Overall Network Health Diagnostic Report + Run/Cancel Full Diagnostics
             item {
                 OverallHealthControlCard(

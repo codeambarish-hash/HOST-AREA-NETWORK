@@ -34,6 +34,12 @@ import com.example.diagnostics.FullDiagnosticsProgress
 import com.example.diagnostics.InternetConnectivityAnalyzer
 import com.example.diagnostics.NetworkHealthReportBuilder
 import com.example.diagnostics.Phase3DiagnosticsUiState
+import com.example.intelligence.ComparisonMode
+import com.example.intelligence.IntelligenceRepository
+import com.example.intelligence.IntelligenceSettings
+import com.example.intelligence.IntelligenceUiState
+import com.example.intelligence.TrendMetric
+import com.example.intelligence.TrendPeriod
 import com.example.monitoring.HanMonitoringHolder
 import com.example.monitoring.NetworkEventTypes
 import com.example.monitoring.Phase1MonitoringState
@@ -513,8 +519,25 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
     private var diagnosticsJob: Job? = null
     private var optimizationJob: Job? = null
     private var airplaneReconnectJob: Job? = null
+    private var intelligenceJob: Job? = null
     private var lastManualRefreshMillis: Long = 0L
     private var lastObservedTransport: NetworkTransport? = null
+
+    // Phase 4 Local Network Intelligence Repository & State
+    private val intelligenceRepository = IntelligenceRepository(
+        speedTestDao = hanDatabase.speedTestDao(),
+        signalDiagnosticDao = hanDatabase.signalDiagnosticDao(),
+        networkEventDao = hanDatabase.networkEventDao(),
+        signalMeasurementDao = hanDatabase.signalMeasurementDao(),
+        diagnosticSessionDao = hanDatabase.diagnosticSessionDao(),
+        dnsDiagnosticDao = hanDatabase.dnsDiagnosticDao(),
+        insightDao = hanDatabase.networkInsightDao(),
+        anomalyDao = hanDatabase.networkAnomalyDao(),
+        recommendationDao = hanDatabase.networkRecommendationDao()
+    )
+
+    private val _intelligenceState = MutableStateFlow(IntelligenceUiState())
+    val intelligenceState: StateFlow<IntelligenceUiState> = _intelligenceState.asStateFlow()
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
@@ -597,6 +620,132 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
+        // Keep Phase 4 persisted intelligence rows and settings reactive
+        viewModelScope.launch(Dispatchers.IO) {
+            combine(
+                intelligenceRepository.insightsFlow,
+                intelligenceRepository.anomaliesFlow,
+                intelligenceRepository.recommendationsFlow,
+                repository.settings.map { it.intelligenceSettings }.distinctUntilChanged()
+            ) { insights, anomalies, recs, intelSettings ->
+                Quad(insights, anomalies, recs, intelSettings)
+            }.collect { (insights, anomalies, recs, intelSettings) ->
+                _intelligenceState.update { cur ->
+                    cur.copy(
+                        settings = intelSettings,
+                        persistedInsights = insights,
+                        persistedAnomalies = anomalies,
+                        persistedRecommendations = recs
+                    )
+                }
+            }
+        }
+    }
+
+    private data class Quad<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
+
+    // --- Phase 4 Local Network Intelligence Controls ---
+
+    fun refreshIntelligence(force: Boolean = false) {
+        if (intelligenceJob?.isActive == true && !force) return
+        intelligenceJob?.cancel()
+        intelligenceJob = viewModelScope.launch(Dispatchers.IO) {
+            _intelligenceState.update { it.copy(isAnalyzing = true) }
+            try {
+                val cur = _intelligenceState.value
+                val netLabel = HanDiagnosticsRepository.normalizeNetworkType(snapshot.value.transport)
+                val result = intelligenceRepository.runLocalAnalysis(
+                    settings = cur.settings,
+                    networkTypeLabel = netLabel,
+                    trendPeriod = cur.selectedTrendPeriod,
+                    comparisonMode = cur.selectedComparisonMode,
+                    placeMeasurements = allMeasurements.value,
+                    locationIdA = cur.selectedLocationIdA,
+                    locationIdB = cur.selectedLocationIdB,
+                    wifiSsidA = cur.selectedWifiSsidA,
+                    wifiSsidB = cur.selectedWifiSsidB,
+                    force = force
+                )
+                _intelligenceState.update {
+                    it.copy(
+                        isAnalyzing = false,
+                        qualityReport = result.qualityReport,
+                        trendResult = result.trendResult,
+                        predictionReport = result.predictionReport,
+                        comparisonResult = result.comparisonResult,
+                        availableLocationOptions = result.availableLocationOptions,
+                        availableWifiSsids = result.availableWifiSsids,
+                        totalHistoricalRecords = result.totalRecords,
+                        lastAnalyzedMillis = result.analyzedAtMillis
+                    )
+                }
+                if (force) feedbackManager.showSuccess("Analysis updated")
+            } catch (_: CancellationException) {
+                _intelligenceState.update { it.copy(isAnalyzing = false) }
+            } catch (_: Exception) {
+                _intelligenceState.update { it.copy(isAnalyzing = false) }
+                if (force) feedbackManager.showError("Analysis failed")
+            }
+        }
+    }
+
+    fun updateIntelligenceSettings(newSettings: IntelligenceSettings) {
+        _intelligenceState.update { it.copy(settings = newSettings) }
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.updateIntelligenceSettings(newSettings)
+            feedbackManager.showSuccess("Settings saved")
+            refreshIntelligence(force = true)
+        }
+    }
+
+    fun selectIntelligenceTrendPeriod(period: TrendPeriod) {
+        _intelligenceState.update { it.copy(selectedTrendPeriod = period) }
+        refreshIntelligence(force = true)
+    }
+
+    fun selectIntelligenceTrendMetric(metric: TrendMetric) {
+        _intelligenceState.update { it.copy(selectedTrendMetric = metric) }
+    }
+
+    fun selectIntelligenceComparisonMode(mode: ComparisonMode) {
+        _intelligenceState.update { it.copy(selectedComparisonMode = mode) }
+        refreshIntelligence(force = true)
+    }
+
+    fun dismissInsight(id: Long) {
+        viewModelScope.launch(Dispatchers.IO) {
+            intelligenceRepository.dismissInsight(id)
+            feedbackManager.showInfo("Insight dismissed")
+        }
+    }
+
+    fun dismissAnomaly(id: Long) {
+        viewModelScope.launch(Dispatchers.IO) {
+            intelligenceRepository.dismissAnomaly(id)
+            feedbackManager.showInfo("Anomaly dismissed")
+        }
+    }
+
+    fun dismissRecommendation(id: Long) {
+        viewModelScope.launch(Dispatchers.IO) {
+            intelligenceRepository.dismissRecommendation(id)
+            feedbackManager.showInfo("Suggestion dismissed")
+        }
+    }
+
+    fun clearIntelligenceHistory() {
+        viewModelScope.launch(Dispatchers.IO) {
+            intelligenceRepository.clearIntelligenceHistory()
+            _intelligenceState.update {
+                it.copy(
+                    persistedInsights = emptyList(),
+                    persistedAnomalies = emptyList(),
+                    persistedRecommendations = emptyList(),
+                    lastAnalyzedMillis = null
+                )
+            }
+            feedbackManager.showInfo("History cleared")
+        }
     }
 
     override fun onCleared() {
@@ -606,6 +755,7 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
         phase3Job?.cancel()
         optimizationJob?.cancel()
         airplaneReconnectJob?.cancel()
+        intelligenceJob?.cancel()
         wifiScanManager.unregister()
         liveController.close()
     }

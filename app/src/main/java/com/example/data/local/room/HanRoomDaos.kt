@@ -208,6 +208,9 @@ interface DiagnosticSessionDao {
     @Query("SELECT * FROM diagnostic_sessions ORDER BY timestamp DESC, id DESC LIMIT :limit")
     fun observeRecent(limit: Int = 50): Flow<List<DiagnosticSessionEntity>>
 
+    @Query("SELECT * FROM diagnostic_sessions WHERE timestamp >= :startMillis ORDER BY timestamp ASC, id ASC")
+    suspend fun getSince(startMillis: Long): List<DiagnosticSessionEntity>
+
     @Query("DELETE FROM diagnostic_sessions WHERE id = :id")
     suspend fun deleteById(id: Long)
 
@@ -222,6 +225,9 @@ interface DnsDiagnosticDao {
 
     @Query("SELECT * FROM dns_diagnostics WHERE sessionId = :sessionId ORDER BY timestamp ASC, id ASC")
     suspend fun getBySession(sessionId: Long): List<DnsDiagnosticEntity>
+
+    @Query("SELECT * FROM dns_diagnostics WHERE timestamp >= :startMillis ORDER BY timestamp ASC, id ASC")
+    suspend fun getSince(startMillis: Long): List<DnsDiagnosticEntity>
 
     @Query("DELETE FROM dns_diagnostics WHERE sessionId = :sessionId")
     suspend fun deleteBySession(sessionId: Long)
@@ -245,3 +251,65 @@ interface LatencyDiagnosticDao {
     suspend fun deleteAll()
 }
 
+@Dao
+interface NetworkInsightDao {
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insert(insight: NetworkInsightEntity): Long
+
+    @Query("SELECT * FROM network_insights ORDER BY timestamp DESC, id DESC LIMIT :limit")
+    fun observeRecent(limit: Int = 100): Flow<List<NetworkInsightEntity>>
+
+    @Query("SELECT * FROM network_insights ORDER BY timestamp DESC, id DESC LIMIT :limit")
+    suspend fun getRecentSnapshot(limit: Int = 200): List<NetworkInsightEntity>
+
+    @Query("UPDATE network_insights SET dismissed = :dismissed WHERE id = :id")
+    suspend fun setDismissed(id: Long, dismissed: Boolean)
+
+    @Query("DELETE FROM network_insights WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM network_insights")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface NetworkAnomalyDao {
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insert(anomaly: NetworkAnomalyEntity): Long
+
+    @Query("SELECT * FROM network_anomalies ORDER BY timestamp DESC, id DESC LIMIT :limit")
+    fun observeRecent(limit: Int = 100): Flow<List<NetworkAnomalyEntity>>
+
+    @Query("SELECT * FROM network_anomalies ORDER BY timestamp DESC, id DESC LIMIT :limit")
+    suspend fun getRecentSnapshot(limit: Int = 200): List<NetworkAnomalyEntity>
+
+    @Query("UPDATE network_anomalies SET dismissed = :dismissed WHERE id = :id")
+    suspend fun setDismissed(id: Long, dismissed: Boolean)
+
+    @Query("DELETE FROM network_anomalies WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM network_anomalies")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface NetworkRecommendationDao {
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insert(recommendation: NetworkRecommendationEntity): Long
+
+    @Query("SELECT * FROM network_recommendations ORDER BY timestamp DESC, id DESC LIMIT :limit")
+    fun observeRecent(limit: Int = 100): Flow<List<NetworkRecommendationEntity>>
+
+    @Query("SELECT * FROM network_recommendations ORDER BY timestamp DESC, id DESC LIMIT :limit")
+    suspend fun getRecentSnapshot(limit: Int = 200): List<NetworkRecommendationEntity>
+
+    @Query("UPDATE network_recommendations SET dismissed = :dismissed WHERE id = :id")
+    suspend fun setDismissed(id: Long, dismissed: Boolean)
+
+    @Query("DELETE FROM network_recommendations WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM network_recommendations")
+    suspend fun deleteAll()
+}

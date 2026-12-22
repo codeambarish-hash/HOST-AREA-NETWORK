@@ -140,6 +140,7 @@ fun OverviewScreen(
     onOpenHistory: () -> Unit,
     onOpenWifi: () -> Unit,
     onOpenMobile: () -> Unit,
+    onOpenIntelligence: () -> Unit = {},
     onOpenWidgets: () -> Unit = {},
     phase1State: Phase1MonitoringState = Phase1MonitoringState(),
     recentNetworkEvents: List<NetworkEventEntity> = emptyList(),
@@ -862,13 +863,25 @@ fun OverviewScreen(
                             onClick = onOpenHistory,
                             shape = RoundedCornerShape(10.dp),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
                             modifier = Modifier
                                 .weight(1f)
                                 .height(48.dp)
                                 .testTag("unified_nav_history")
                         ) {
                             Text("History", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = onOpenIntelligence,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("unified_nav_intelligence")
+                        ) {
+                            Text("Insights", style = MaterialTheme.typography.labelSmall, maxLines = 1)
                         }
                     }
 

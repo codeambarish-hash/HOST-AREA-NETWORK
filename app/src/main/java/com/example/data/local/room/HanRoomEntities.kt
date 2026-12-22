@@ -248,3 +248,82 @@ data class LatencyDiagnosticEntity(
     val timestamp: Long
 )
 
+/**
+ * Persistent local Room entity storing a Phase 4 generated network insight (pattern or trend).
+ * Uses insightKey for deduplication so repeated analyses do not spam duplicate rows.
+ */
+@Entity(
+    tableName = "network_insights",
+    indices = [
+        Index(value = ["timestamp"]),
+        Index(value = ["insightType"]),
+        Index(value = ["insightKey"]),
+        Index(value = ["dismissed"])
+    ]
+)
+data class NetworkInsightEntity(
+    @PrimaryKey(autoGenerate = true)
+    val id: Long = 0L,
+    val insightKey: String,
+    val insightType: String,
+    val title: String,
+    val description: String,
+    val evidence: String,
+    val severity: String,
+    val timestamp: Long,
+    val relatedMetric: String? = null,
+    val sampleCount: Int = 0,
+    val dismissed: Boolean = false
+)
+
+/**
+ * Persistent local Room entity storing a Phase 4 detected statistical network anomaly.
+ */
+@Entity(
+    tableName = "network_anomalies",
+    indices = [
+        Index(value = ["timestamp"]),
+        Index(value = ["metricType"]),
+        Index(value = ["anomalyKey"]),
+        Index(value = ["dismissed"])
+    ]
+)
+data class NetworkAnomalyEntity(
+    @PrimaryKey(autoGenerate = true)
+    val id: Long = 0L,
+    val anomalyKey: String,
+    val metricType: String,
+    val previousValue: Double? = null,
+    val currentValue: Double,
+    val baselineValue: Double,
+    val deviation: Double,
+    val severity: String,
+    val timestamp: Long,
+    val explanation: String,
+    val dismissed: Boolean = false
+)
+
+/**
+ * Persistent local Room entity storing a Phase 4 local rule-based recommendation.
+ */
+@Entity(
+    tableName = "network_recommendations",
+    indices = [
+        Index(value = ["timestamp"]),
+        Index(value = ["recommendationType"]),
+        Index(value = ["dedupKey"]),
+        Index(value = ["dismissed"])
+    ]
+)
+data class NetworkRecommendationEntity(
+    @PrimaryKey(autoGenerate = true)
+    val id: Long = 0L,
+    val recommendationType: String,
+    val dedupKey: String,
+    val title: String,
+    val description: String,
+    val evidence: String,
+    val timestamp: Long,
+    val dismissed: Boolean = false,
+    val relatedAnomalyId: Long? = null
+)

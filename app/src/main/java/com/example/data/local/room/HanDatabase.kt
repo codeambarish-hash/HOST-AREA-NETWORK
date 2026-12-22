@@ -17,9 +17,12 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SignalMeasurementEntity::class,
         DiagnosticSessionEntity::class,
         DnsDiagnosticEntity::class,
-        LatencyDiagnosticEntity::class
+        LatencyDiagnosticEntity::class,
+        NetworkInsightEntity::class,
+        NetworkAnomalyEntity::class,
+        NetworkRecommendationEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class HanDatabase : RoomDatabase() {
@@ -32,6 +35,9 @@ abstract class HanDatabase : RoomDatabase() {
     abstract fun diagnosticSessionDao(): DiagnosticSessionDao
     abstract fun dnsDiagnosticDao(): DnsDiagnosticDao
     abstract fun latencyDiagnosticDao(): LatencyDiagnosticDao
+    abstract fun networkInsightDao(): NetworkInsightDao
+    abstract fun networkAnomalyDao(): NetworkAnomalyDao
+    abstract fun networkRecommendationDao(): NetworkRecommendationDao
 
     companion object {
         private const val DATABASE_NAME = "han_local_diagnostics.db"
@@ -230,6 +236,79 @@ abstract class HanDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Non-destructive migration from v4 to v5:
+         * - Preserves all v1, v2, v3, and v4 records intact.
+         * - Adds network_insights, network_anomalies, and network_recommendations tables with indexes.
+         */
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS network_insights (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        insightKey TEXT NOT NULL,
+                        insightType TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        description TEXT NOT NULL,
+                        evidence TEXT NOT NULL,
+                        severity TEXT NOT NULL,
+                        timestamp INTEGER NOT NULL,
+                        relatedMetric TEXT,
+                        sampleCount INTEGER NOT NULL,
+                        dismissed INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_network_insights_timestamp ON network_insights (timestamp)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_network_insights_insightType ON network_insights (insightType)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_network_insights_insightKey ON network_insights (insightKey)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_network_insights_dismissed ON network_insights (dismissed)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS network_anomalies (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        anomalyKey TEXT NOT NULL,
+                        metricType TEXT NOT NULL,
+                        previousValue REAL,
+                        currentValue REAL NOT NULL,
+                        baselineValue REAL NOT NULL,
+                        deviation REAL NOT NULL,
+                        severity TEXT NOT NULL,
+                        timestamp INTEGER NOT NULL,
+                        explanation TEXT NOT NULL,
+                        dismissed INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_network_anomalies_timestamp ON network_anomalies (timestamp)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_network_anomalies_metricType ON network_anomalies (metricType)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_network_anomalies_anomalyKey ON network_anomalies (anomalyKey)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_network_anomalies_dismissed ON network_anomalies (dismissed)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS network_recommendations (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        recommendationType TEXT NOT NULL,
+                        dedupKey TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        description TEXT NOT NULL,
+                        evidence TEXT NOT NULL,
+                        timestamp INTEGER NOT NULL,
+                        dismissed INTEGER NOT NULL,
+                        relatedAnomalyId INTEGER
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_network_recommendations_timestamp ON network_recommendations (timestamp)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_network_recommendations_recommendationType ON network_recommendations (recommendationType)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_network_recommendations_dedupKey ON network_recommendations (dedupKey)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_network_recommendations_dismissed ON network_recommendations (dismissed)")
+            }
+        }
+
         @Volatile
         private var INSTANCE: HanDatabase? = null
 
@@ -240,7 +319,7 @@ abstract class HanDatabase : RoomDatabase() {
                     HanDatabase::class.java,
                     DATABASE_NAME
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .build()
                     .also { INSTANCE = it }
             }

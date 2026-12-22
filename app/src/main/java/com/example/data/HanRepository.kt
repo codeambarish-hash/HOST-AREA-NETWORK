@@ -18,6 +18,7 @@ import com.example.data.local.room.HanDiagnosticsRepository
 import com.example.data.local.room.NetworkEventEntity
 import com.example.data.local.room.SignalDiagnosticEntity
 import com.example.data.local.room.SpeedTestEntity
+import com.example.intelligence.IntelligenceSettings
 import com.example.data.telemetry.AndroidLiveTelemetrySource
 import com.example.data.telemetry.AndroidNetworkMonitor
 import com.example.data.telemetry.DiagnosticsEngine
@@ -321,6 +322,7 @@ class HanRepository(
     suspend fun setForegroundTrafficIntervalSec(seconds: Int) = preferences.setForegroundTrafficIntervalSec(seconds)
     suspend fun setBackgroundTrafficIntervalSec(seconds: Int) = preferences.setBackgroundTrafficIntervalSec(seconds)
     suspend fun setNetworkAlertsEnabled(enabled: Boolean) = preferences.setNetworkAlertsEnabled(enabled)
+    suspend fun updateIntelligenceSettings(settings: IntelligenceSettings) = preferences.updateIntelligenceSettings(settings)
     suspend fun dismissOnboarding() = preferences.setOnboardingDismissed(true)
     suspend fun resetSettings() = preferences.resetSettings()
 }

@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
 import com.example.data.telemetry.MonitoringConfig
+import com.example.intelligence.AnomalySensitivity
+import com.example.intelligence.IntelligenceSettings
 
 private val Context.hanDataStore: DataStore<Preferences> by preferencesDataStore(name = "han_preferences")
 
@@ -31,7 +33,8 @@ data class HanSettings(
     val backgroundMonitoringEnabled: Boolean = false,
     val foregroundTrafficIntervalSec: Int = 2,
     val backgroundTrafficIntervalSec: Int = 5,
-    val networkAlertsEnabled: Boolean = true
+    val networkAlertsEnabled: Boolean = true,
+    val intelligenceSettings: IntelligenceSettings = IntelligenceSettings()
 )
 
 class HanPreferencesRepository(private val context: Context) {
@@ -65,6 +68,13 @@ class HanPreferencesRepository(private val context: Context) {
         val P1_FG_INTERVAL_SEC = intPreferencesKey("p1_fg_traffic_interval_sec")
         val P1_BG_INTERVAL_SEC = intPreferencesKey("p1_bg_traffic_interval_sec")
         val P1_NETWORK_ALERTS = booleanPreferencesKey("p1_network_alerts_enabled")
+        // Phase 4 local intelligence preferences
+        val P4_ENABLED = booleanPreferencesKey("p4_intelligence_enabled")
+        val P4_ANOMALY_ENABLED = booleanPreferencesKey("p4_anomaly_detection_enabled")
+        val P4_PREDICTIONS_ENABLED = booleanPreferencesKey("p4_predictions_enabled")
+        val P4_RECOMMENDATIONS_ENABLED = booleanPreferencesKey("p4_recommendations_enabled")
+        val P4_PERIOD_DAYS = intPreferencesKey("p4_analysis_period_days")
+        val P4_SENSITIVITY = stringPreferencesKey("p4_anomaly_sensitivity")
     }
 
     val settingsFlow: Flow<HanSettings> = context.hanDataStore.data.map { prefs ->
@@ -106,7 +116,17 @@ class HanPreferencesRepository(private val context: Context) {
             backgroundMonitoringEnabled = prefs[Keys.P1_BACKGROUND_ENABLED] ?: false,
             foregroundTrafficIntervalSec = (prefs[Keys.P1_FG_INTERVAL_SEC] ?: 2).coerceIn(1, 2),
             backgroundTrafficIntervalSec = (prefs[Keys.P1_BG_INTERVAL_SEC] ?: 5).coerceIn(5, 10),
-            networkAlertsEnabled = prefs[Keys.P1_NETWORK_ALERTS] ?: true
+            networkAlertsEnabled = prefs[Keys.P1_NETWORK_ALERTS] ?: true,
+            intelligenceSettings = IntelligenceSettings(
+                enabled = prefs[Keys.P4_ENABLED] ?: true,
+                anomalyDetectionEnabled = prefs[Keys.P4_ANOMALY_ENABLED] ?: true,
+                predictionsEnabled = prefs[Keys.P4_PREDICTIONS_ENABLED] ?: true,
+                recommendationsEnabled = prefs[Keys.P4_RECOMMENDATIONS_ENABLED] ?: true,
+                analysisPeriodDays = (prefs[Keys.P4_PERIOD_DAYS] ?: 7).coerceIn(1, 90),
+                anomalySensitivity = prefs[Keys.P4_SENSITIVITY]?.let {
+                    runCatching { AnomalySensitivity.valueOf(it) }.getOrDefault(AnomalySensitivity.BALANCED)
+                } ?: AnomalySensitivity.BALANCED
+            )
         )
     }
 
@@ -161,6 +181,17 @@ class HanPreferencesRepository(private val context: Context) {
 
     suspend fun setNetworkAlertsEnabled(enabled: Boolean) {
         context.hanDataStore.edit { it[Keys.P1_NETWORK_ALERTS] = enabled }
+    }
+
+    suspend fun updateIntelligenceSettings(settings: IntelligenceSettings) {
+        context.hanDataStore.edit { prefs ->
+            prefs[Keys.P4_ENABLED] = settings.enabled
+            prefs[Keys.P4_ANOMALY_ENABLED] = settings.anomalyDetectionEnabled
+            prefs[Keys.P4_PREDICTIONS_ENABLED] = settings.predictionsEnabled
+            prefs[Keys.P4_RECOMMENDATIONS_ENABLED] = settings.recommendationsEnabled
+            prefs[Keys.P4_PERIOD_DAYS] = settings.analysisPeriodDays.coerceIn(1, 90)
+            prefs[Keys.P4_SENSITIVITY] = settings.anomalySensitivity.name
+        }
     }
 
     suspend fun updateMonitoringConfig(config: MonitoringConfig) {

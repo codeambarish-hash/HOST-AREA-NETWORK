@@ -324,7 +324,7 @@ class HanPhase3DiagnosticsTest {
         v3Db.close()
 
         val migratedDb = Room.databaseBuilder(context, HanDatabase::class.java, dbFile.name)
-            .addMigrations(HanDatabase.MIGRATION_1_2, HanDatabase.MIGRATION_2_3, HanDatabase.MIGRATION_3_4)
+            .addMigrations(HanDatabase.MIGRATION_1_2, HanDatabase.MIGRATION_2_3, HanDatabase.MIGRATION_3_4, HanDatabase.MIGRATION_4_5)
             .allowMainThreadQueries()
             .build()
 
