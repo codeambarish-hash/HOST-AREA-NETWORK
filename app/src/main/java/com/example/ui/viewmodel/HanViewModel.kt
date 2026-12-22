@@ -17,13 +17,23 @@ import com.example.data.local.PlaceCategory
 import com.example.data.local.SignalPlace
 import com.example.data.local.SpeedUnit
 import com.example.data.local.ThemeMode
+import com.example.data.local.room.DiagnosticSessionEntity
+import com.example.data.local.room.DnsDiagnosticEntity
 import com.example.data.local.room.HanDatabase
 import com.example.data.local.room.HanDiagnosticsRepository
+import com.example.data.local.room.LatencyDiagnosticEntity
 import com.example.data.local.room.NetworkEventEntity
 import com.example.data.local.room.NetworkMonitoringSessionEntity
 import com.example.data.local.room.SignalDiagnosticEntity
 import com.example.data.local.room.SignalMeasurementEntity
 import com.example.data.local.room.SpeedTestEntity
+import com.example.diagnostics.AdvancedDiagnosticsCoordinator
+import com.example.diagnostics.DiagnosticHealthClassification
+import com.example.diagnostics.DiagnosticRunConfig
+import com.example.diagnostics.FullDiagnosticsProgress
+import com.example.diagnostics.InternetConnectivityAnalyzer
+import com.example.diagnostics.NetworkHealthReportBuilder
+import com.example.diagnostics.Phase3DiagnosticsUiState
 import com.example.monitoring.HanMonitoringHolder
 import com.example.monitoring.NetworkEventTypes
 import com.example.monitoring.Phase1MonitoringState
@@ -141,7 +151,10 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
             networkEventDao = hanDatabase.networkEventDao(),
             sessionDao = hanDatabase.networkMonitoringSessionDao(),
             trafficSnapshotDao = hanDatabase.networkTrafficSnapshotDao(),
-            signalMeasurementDao = hanDatabase.signalMeasurementDao()
+            signalMeasurementDao = hanDatabase.signalMeasurementDao(),
+            diagnosticSessionDao = hanDatabase.diagnosticSessionDao(),
+            dnsDiagnosticDao = hanDatabase.dnsDiagnosticDao(),
+            latencyDiagnosticDao = hanDatabase.latencyDiagnosticDao()
         ),
         preferences = HanPreferencesRepository(application),
         networkMonitor = AndroidNetworkMonitor(application),
@@ -271,6 +284,31 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _dnsState = MutableStateFlow(DnsDiagnosticsState())
     val dnsState: StateFlow<DnsDiagnosticsState> = _dnsState.asStateFlow()
+
+    // Phase 3 Advanced Network Diagnostics Engine state & Room v4 session history
+    private val phase3Coordinator = AdvancedDiagnosticsCoordinator(application)
+    private val _phase3State = MutableStateFlow(
+        Phase3DiagnosticsUiState(
+            config = DiagnosticRunConfig(latencyHost = settings.value.defaultPingHost)
+        )
+    )
+    val phase3State: StateFlow<Phase3DiagnosticsUiState> = _phase3State.asStateFlow()
+
+    val diagnosticSessions: StateFlow<List<DiagnosticSessionEntity>> =
+        hanDatabase.diagnosticSessionDao().observeRecent(limit = 50).stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
+    private val _expandedDiagnosticSessionId = MutableStateFlow<Long?>(null)
+    val expandedDiagnosticSessionId: StateFlow<Long?> = _expandedDiagnosticSessionId.asStateFlow()
+    private val _expandedDnsRecords = MutableStateFlow<List<DnsDiagnosticEntity>>(emptyList())
+    val expandedDnsRecords: StateFlow<List<DnsDiagnosticEntity>> = _expandedDnsRecords.asStateFlow()
+    private val _expandedLatencyRecords = MutableStateFlow<List<LatencyDiagnosticEntity>>(emptyList())
+    val expandedLatencyRecords: StateFlow<List<LatencyDiagnosticEntity>> = _expandedLatencyRecords.asStateFlow()
+
+    private var phase3Job: Job? = null
 
     // Places filtering & comparison
     private val _placeSearchQuery = MutableStateFlow("")
@@ -565,10 +603,319 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
         super.onCleared()
         speedTestJob?.cancel()
         diagnosticsJob?.cancel()
+        phase3Job?.cancel()
         optimizationJob?.cancel()
         airplaneReconnectJob?.cancel()
         wifiScanManager.unregister()
         liveController.close()
+    }
+
+    // --- Phase 3 Advanced Network Diagnostics Controls ---
+
+    fun updatePhase3Config(config: DiagnosticRunConfig) {
+        _phase3State.update { it.copy(config = config) }
+    }
+
+    fun runFullPhase3Diagnostics() {
+        if (_phase3State.value.progress.isRunning || _phase3State.value.runningSingleTestKey != null) return
+        val cfg = _phase3State.value.config
+        phase3Job?.cancel()
+        phase3Job = viewModelScope.launch {
+            feedbackManager.showLoading("Diagnostics started")
+            _phase3State.update {
+                it.copy(
+                    progress = FullDiagnosticsProgress(true, "Preparing diagnostics…", 0.04f, "start"),
+                    networkChangedWarning = null
+                )
+            }
+            liveController.refreshNow()
+            val startSnap = repository.captureNetworkSnapshot()
+            try {
+                val (report, networkChanged) = phase3Coordinator.runFullSession(
+                    config = cfg,
+                    initialSnapshot = startSnap,
+                    snapshotProvider = { repository.captureNetworkSnapshot() },
+                    onStage = { stage ->
+                        _phase3State.update { it.copy(progress = stage) }
+                    },
+                    onPartialUpdate = { internet, dns, latency, jitter, reliability, gateway, https ->
+                        _phase3State.update { cur ->
+                            cur.copy(
+                                internetResult = internet ?: cur.internetResult,
+                                dnsState = if (dns != null) cur.dnsState.copy(activeResult = dns) else cur.dnsState,
+                                latencyResult = latency ?: cur.latencyResult,
+                                jitterResult = jitter ?: cur.jitterResult,
+                                probeReliabilityResult = reliability ?: cur.probeReliabilityResult,
+                                gatewayResult = gateway ?: cur.gatewayResult,
+                                httpsResult = https ?: cur.httpsResult
+                            )
+                        }
+                    }
+                )
+                val savedId = persistPhase3Report(report, interrupted = false)
+                _phase3State.update { cur ->
+                    cur.copy(
+                        progress = FullDiagnosticsProgress(false, "", 1f, null),
+                        healthReport = report,
+                        networkChangedWarning = if (networkChanged) {
+                            "Active network changed during the test. Results may reflect both transports."
+                        } else null,
+                        lastSavedSessionId = savedId
+                    )
+                }
+                when (report.classification) {
+                    DiagnosticHealthClassification.HEALTHY -> feedbackManager.showSuccess("Diagnostics completed")
+                    DiagnosticHealthClassification.MINOR_ISSUES -> feedbackManager.showWarning("Minor issues found")
+                    else -> feedbackManager.showWarning("Issue detected")
+                }
+            } catch (_: CancellationException) {
+                val cur = _phase3State.value
+                val snapNow = repository.captureNetworkSnapshot()
+                val interruptedInternet = cur.internetResult ?: InternetConnectivityAnalyzer.analyze(snapNow)
+                val interruptedReport = NetworkHealthReportBuilder.build(
+                    networkType = interruptedInternet.networkType,
+                    internetResult = interruptedInternet,
+                    dnsResult = cur.dnsState.activeResult,
+                    latencyResult = cur.latencyResult,
+                    jitterResult = cur.jitterResult,
+                    probeReliabilityResult = cur.probeReliabilityResult,
+                    gatewayResult = cur.gatewayResult,
+                    httpsResult = cur.httpsResult,
+                    interrupted = true
+                )
+                viewModelScope.launch(Dispatchers.IO) {
+                    runCatching { persistPhase3Report(interruptedReport, interrupted = true) }
+                }
+                _phase3State.update {
+                    it.copy(
+                        progress = FullDiagnosticsProgress(false, "", 0f, null),
+                        runningSingleTestKey = null,
+                        healthReport = interruptedReport
+                    )
+                }
+                feedbackManager.showWarning("Test cancelled")
+            }
+        }
+    }
+
+    fun cancelPhase3Diagnostics() {
+        phase3Job?.cancel()
+    }
+
+    fun runPhase3DnsTest() {
+        if (_phase3State.value.progress.isRunning || _phase3State.value.runningSingleTestKey != null) return
+        val cfg = _phase3State.value.config
+        phase3Job = viewModelScope.launch {
+            feedbackManager.showLoading("Testing DNS…")
+            _phase3State.update { it.copy(runningSingleTestKey = "dns", dnsState = it.dnsState.copy(isRunning = true)) }
+            try {
+                val res = phase3Coordinator.runDns(cfg)
+                val snap = repository.captureNetworkSnapshot()
+                val internet = InternetConnectivityAnalyzer.analyze(snap, dnsResult = res, httpsResult = _phase3State.value.httpsResult)
+                _phase3State.update {
+                    it.copy(
+                        runningSingleTestKey = null,
+                        internetResult = internet,
+                        dnsState = it.dnsState.copy(isRunning = false, activeResult = res)
+                    )
+                }
+                if (res.success) feedbackManager.showSuccess("DNS test completed")
+                else feedbackManager.showError("DNS lookup failed")
+            } catch (_: CancellationException) {
+                _phase3State.update { it.copy(runningSingleTestKey = null, dnsState = it.dnsState.copy(isRunning = false)) }
+                feedbackManager.showWarning("Test cancelled")
+            }
+        }
+    }
+
+    fun comparePhase3DnsResolvers() {
+        if (_phase3State.value.progress.isRunning || _phase3State.value.runningSingleTestKey != null) return
+        val cfg = _phase3State.value.config
+        phase3Job = viewModelScope.launch {
+            feedbackManager.showLoading("Comparing DNS…")
+            _phase3State.update { it.copy(runningSingleTestKey = "dns_compare", dnsState = it.dnsState.copy(isRunning = true)) }
+            try {
+                val list = phase3Coordinator.compareDns(cfg.domain, cfg.customDnsResolverIp)
+                _phase3State.update {
+                    it.copy(
+                        runningSingleTestKey = null,
+                        dnsState = it.dnsState.copy(
+                            isRunning = false,
+                            comparisonResults = list,
+                            activeResult = list.firstOrNull() ?: it.dnsState.activeResult
+                        )
+                    )
+                }
+                feedbackManager.showSuccess("DNS test completed")
+            } catch (_: CancellationException) {
+                _phase3State.update { it.copy(runningSingleTestKey = null, dnsState = it.dnsState.copy(isRunning = false)) }
+                feedbackManager.showWarning("Test cancelled")
+            }
+        }
+    }
+
+    fun runPhase3LatencyTest() {
+        if (_phase3State.value.progress.isRunning || _phase3State.value.runningSingleTestKey != null) return
+        val cfg = _phase3State.value.config
+        phase3Job = viewModelScope.launch {
+            feedbackManager.showLoading("Testing latency…")
+            _phase3State.update { it.copy(runningSingleTestKey = "latency") }
+            try {
+                val (latency, jitter, reliability) = phase3Coordinator.runLatencyJitterLoss(cfg)
+                _phase3State.update {
+                    it.copy(
+                        runningSingleTestKey = null,
+                        latencyResult = latency,
+                        jitterResult = jitter,
+                        probeReliabilityResult = reliability
+                    )
+                }
+                if (latency.successCount > 0) feedbackManager.showSuccess("Latency test completed")
+                else feedbackManager.showWarning("Connection unavailable")
+            } catch (_: CancellationException) {
+                _phase3State.update { it.copy(runningSingleTestKey = null) }
+                feedbackManager.showWarning("Test cancelled")
+            }
+        }
+    }
+
+    fun runPhase3GatewayTest() {
+        if (_phase3State.value.progress.isRunning || _phase3State.value.runningSingleTestKey != null) return
+        phase3Job = viewModelScope.launch {
+            feedbackManager.showLoading("Testing gateway…")
+            _phase3State.update { it.copy(runningSingleTestKey = "gateway") }
+            try {
+                val res = phase3Coordinator.runGateway(repository.captureNetworkSnapshot())
+                _phase3State.update { it.copy(runningSingleTestKey = null, gatewayResult = res) }
+                feedbackManager.showSuccess("Diagnostics completed")
+            } catch (_: CancellationException) {
+                _phase3State.update { it.copy(runningSingleTestKey = null) }
+                feedbackManager.showWarning("Test cancelled")
+            }
+        }
+    }
+
+    fun runPhase3HttpsTest() {
+        if (_phase3State.value.progress.isRunning || _phase3State.value.runningSingleTestKey != null) return
+        val cfg = _phase3State.value.config
+        phase3Job = viewModelScope.launch {
+            feedbackManager.showLoading("Testing HTTPS…")
+            _phase3State.update { it.copy(runningSingleTestKey = "https") }
+            try {
+                val res = phase3Coordinator.runHttps(cfg)
+                val snap = repository.captureNetworkSnapshot()
+                val internet = InternetConnectivityAnalyzer.analyze(
+                    snap,
+                    dnsResult = _phase3State.value.dnsState.activeResult,
+                    httpsResult = res
+                )
+                _phase3State.update { it.copy(runningSingleTestKey = null, internetResult = internet, httpsResult = res) }
+                if (res.connected) feedbackManager.showSuccess("Diagnostics completed")
+                else feedbackManager.showError("Issue detected")
+            } catch (_: CancellationException) {
+                _phase3State.update { it.copy(runningSingleTestKey = null) }
+                feedbackManager.showWarning("Test cancelled")
+            }
+        }
+    }
+
+    fun toggleExpandDiagnosticSession(sessionId: Long) {
+        if (_expandedDiagnosticSessionId.value == sessionId) {
+            _expandedDiagnosticSessionId.value = null
+            _expandedDnsRecords.value = emptyList()
+            _expandedLatencyRecords.value = emptyList()
+            return
+        }
+        _expandedDiagnosticSessionId.value = sessionId
+        viewModelScope.launch(Dispatchers.IO) {
+            _expandedDnsRecords.value = hanDatabase.dnsDiagnosticDao().getBySession(sessionId)
+            _expandedLatencyRecords.value = hanDatabase.latencyDiagnosticDao().getBySession(sessionId)
+        }
+    }
+
+    fun deleteDiagnosticSession(sessionId: Long) {
+        viewModelScope.launch(Dispatchers.IO) {
+            hanDatabase.dnsDiagnosticDao().deleteBySession(sessionId)
+            hanDatabase.latencyDiagnosticDao().deleteBySession(sessionId)
+            hanDatabase.diagnosticSessionDao().deleteById(sessionId)
+            if (_expandedDiagnosticSessionId.value == sessionId) {
+                _expandedDiagnosticSessionId.value = null
+                _expandedDnsRecords.value = emptyList()
+                _expandedLatencyRecords.value = emptyList()
+            }
+            feedbackManager.showInfo("Record deleted")
+        }
+    }
+
+    fun clearDiagnosticHistory() {
+        viewModelScope.launch(Dispatchers.IO) {
+            hanDatabase.dnsDiagnosticDao().deleteAll()
+            hanDatabase.latencyDiagnosticDao().deleteAll()
+            hanDatabase.diagnosticSessionDao().deleteAll()
+            _expandedDiagnosticSessionId.value = null
+            _expandedDnsRecords.value = emptyList()
+            _expandedLatencyRecords.value = emptyList()
+            feedbackManager.showInfo("History cleared")
+        }
+    }
+
+    private suspend fun persistPhase3Report(
+        report: com.example.diagnostics.NetworkHealthReport,
+        interrupted: Boolean
+    ): Long? {
+        return runCatching {
+            val session = DiagnosticSessionEntity(
+                timestamp = report.timestampMillis,
+                networkType = report.networkType,
+                internetStatus = report.internetResult.state.label,
+                overallStatus = report.classification.label,
+                averageLatency = report.latencyResult?.avgMs,
+                averageJitter = report.jitterResult?.averageJitterMs,
+                packetLossOrProbeFailureRate = report.probeReliabilityResult?.failureRatePercent,
+                probeMethodLabel = report.probeReliabilityResult?.label,
+                dnsStatus = report.dnsResult?.let {
+                    if (it.success) "OK (${it.responseTimeMs ?: 0} ms)" else if (it.timedOut) "Timeout" else "Failed"
+                },
+                gatewayStatus = report.gatewayResult?.statusLabel,
+                httpsStatus = report.httpsResult?.let {
+                    if (it.connected) "HTTP ${it.httpStatusCode ?: "OK"}" else "Failed"
+                },
+                summary = report.summary,
+                interrupted = interrupted
+            )
+            val sessionId = hanDatabase.diagnosticSessionDao().insert(session)
+            report.dnsResult?.let { dns ->
+                hanDatabase.dnsDiagnosticDao().insertAll(
+                    listOf(
+                        DnsDiagnosticEntity(
+                            sessionId = sessionId,
+                            resolverAddress = dns.resolverAddress,
+                            domain = dns.domain,
+                            responseTime = dns.responseTimeMs,
+                            resolvedAddress = dns.resolvedAddresses.firstOrNull(),
+                            success = dns.success,
+                            errorMessage = dns.errorMessage,
+                            timestamp = dns.timestampMillis
+                        )
+                    )
+                )
+            }
+            report.latencyResult?.samples?.takeIf { it.isNotEmpty() }?.let { samples ->
+                hanDatabase.latencyDiagnosticDao().insertAll(
+                    samples.map { s ->
+                        LatencyDiagnosticEntity(
+                            sessionId = sessionId,
+                            destination = s.destination,
+                            probeMethod = s.method.label,
+                            latency = s.latencyMs,
+                            success = s.succeeded,
+                            timestamp = s.timestampMillis
+                        )
+                    }
+                )
+            }
+            sessionId
+        }.getOrNull()
     }
 
     // --- Phase 2 Nearby Wi-Fi Scanner Controls ---

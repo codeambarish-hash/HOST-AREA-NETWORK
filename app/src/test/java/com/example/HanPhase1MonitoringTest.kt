@@ -427,7 +427,7 @@ class HanPhase1MonitoringTest {
 
         // 2. Open with Room v2 and MIGRATION_1_2 (Room validates the exact migrated schema!)
         val migratedDb = Room.databaseBuilder(context, HanDatabase::class.java, dbFile.name)
-            .addMigrations(HanDatabase.MIGRATION_1_2, HanDatabase.MIGRATION_2_3)
+            .addMigrations(HanDatabase.MIGRATION_1_2, HanDatabase.MIGRATION_2_3, HanDatabase.MIGRATION_3_4)
             .allowMainThreadQueries()
             .build()
 

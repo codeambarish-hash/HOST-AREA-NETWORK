@@ -271,9 +271,11 @@ private fun HanAppShell(
     val customDateStartMillis by viewModel.customDateStartMillis.collectAsStateWithLifecycle()
     val customDateEndMillis by viewModel.customDateEndMillis.collectAsStateWithLifecycle()
     val historyCategoryFilter by viewModel.historyCategoryFilter.collectAsStateWithLifecycle()
-    val diagnosticsSuite by viewModel.diagnosticsSuite.collectAsStateWithLifecycle()
-    val pingState by viewModel.pingState.collectAsStateWithLifecycle()
-    val dnsState by viewModel.dnsState.collectAsStateWithLifecycle()
+    val phase3State by viewModel.phase3State.collectAsStateWithLifecycle()
+    val diagnosticSessions by viewModel.diagnosticSessions.collectAsStateWithLifecycle()
+    val expandedDiagSessionId by viewModel.expandedDiagnosticSessionId.collectAsStateWithLifecycle()
+    val expandedDnsRecords by viewModel.expandedDnsRecords.collectAsStateWithLifecycle()
+    val expandedLatencyRecords by viewModel.expandedLatencyRecords.collectAsStateWithLifecycle()
     val recoveryWarning by viewModel.recoveryWarning.collectAsStateWithLifecycle()
     val feedbackMessage by viewModel.feedbackMessage.collectAsStateWithLifecycle()
 
@@ -655,14 +657,22 @@ private fun HanAppShell(
                     composable(HanRoutes.DIAGNOSTICS) {
                         DiagnosticsScreen(
                             snapshot = snapshot,
-                            suiteState = diagnosticsSuite,
-                            pingState = pingState,
-                            dnsState = dnsState,
-                            defaultPingHost = settings.defaultPingHost,
-                            onRunDiagnosticsSuite = { viewModel.runDiagnosticsSuite() },
-                            onSaveDiagnosticsResult = { viewModel.saveUnassignedSnapshot(CaptureMode.LIVE_SNAPSHOT) },
-                            onRunPing = { viewModel.runPingDiagnostics(it) },
-                            onRunDnsLookup = { viewModel.runDnsDiagnostics(it) }
+                            phase3State = phase3State,
+                            diagnosticSessions = diagnosticSessions,
+                            expandedSessionId = expandedDiagSessionId,
+                            expandedDnsRecords = expandedDnsRecords,
+                            expandedLatencyRecords = expandedLatencyRecords,
+                            onConfigChange = { viewModel.updatePhase3Config(it) },
+                            onRunFullDiagnostics = { viewModel.runFullPhase3Diagnostics() },
+                            onCancelDiagnostics = { viewModel.cancelPhase3Diagnostics() },
+                            onRunDnsTest = { viewModel.runPhase3DnsTest() },
+                            onCompareDnsResolvers = { viewModel.comparePhase3DnsResolvers() },
+                            onRunLatencyTest = { viewModel.runPhase3LatencyTest() },
+                            onRunGatewayTest = { viewModel.runPhase3GatewayTest() },
+                            onRunHttpsTest = { viewModel.runPhase3HttpsTest() },
+                            onToggleExpandSession = { viewModel.toggleExpandDiagnosticSession(it) },
+                            onDeleteSession = { viewModel.deleteDiagnosticSession(it) },
+                            onClearDiagnosticHistory = { viewModel.clearDiagnosticHistory() }
                         )
                     }
                     composable(HanRoutes.SETTINGS) {

@@ -199,3 +199,49 @@ interface SignalMeasurementDao {
     @Query("DELETE FROM signal_measurements")
     suspend fun deleteAll()
 }
+
+@Dao
+interface DiagnosticSessionDao {
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insert(session: DiagnosticSessionEntity): Long
+
+    @Query("SELECT * FROM diagnostic_sessions ORDER BY timestamp DESC, id DESC LIMIT :limit")
+    fun observeRecent(limit: Int = 50): Flow<List<DiagnosticSessionEntity>>
+
+    @Query("DELETE FROM diagnostic_sessions WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM diagnostic_sessions")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface DnsDiagnosticDao {
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertAll(records: List<DnsDiagnosticEntity>)
+
+    @Query("SELECT * FROM dns_diagnostics WHERE sessionId = :sessionId ORDER BY timestamp ASC, id ASC")
+    suspend fun getBySession(sessionId: Long): List<DnsDiagnosticEntity>
+
+    @Query("DELETE FROM dns_diagnostics WHERE sessionId = :sessionId")
+    suspend fun deleteBySession(sessionId: Long)
+
+    @Query("DELETE FROM dns_diagnostics")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface LatencyDiagnosticDao {
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertAll(records: List<LatencyDiagnosticEntity>)
+
+    @Query("SELECT * FROM latency_diagnostics WHERE sessionId = :sessionId ORDER BY timestamp ASC, id ASC")
+    suspend fun getBySession(sessionId: Long): List<LatencyDiagnosticEntity>
+
+    @Query("DELETE FROM latency_diagnostics WHERE sessionId = :sessionId")
+    suspend fun deleteBySession(sessionId: Long)
+
+    @Query("DELETE FROM latency_diagnostics")
+    suspend fun deleteAll()
+}
+

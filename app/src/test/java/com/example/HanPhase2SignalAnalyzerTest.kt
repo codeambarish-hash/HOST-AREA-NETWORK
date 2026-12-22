@@ -332,7 +332,7 @@ class HanPhase2SignalAnalyzerTest {
         v2Db.close()
 
         val migratedDb = Room.databaseBuilder(context, HanDatabase::class.java, dbFile.name)
-            .addMigrations(HanDatabase.MIGRATION_1_2, HanDatabase.MIGRATION_2_3)
+            .addMigrations(HanDatabase.MIGRATION_1_2, HanDatabase.MIGRATION_2_3, HanDatabase.MIGRATION_3_4)
             .allowMainThreadQueries()
             .build()
 

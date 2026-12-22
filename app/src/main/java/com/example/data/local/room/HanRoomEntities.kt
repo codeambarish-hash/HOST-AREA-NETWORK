@@ -174,3 +174,77 @@ data class SignalMeasurementEntity(
     val nrSsRsrq: Int? = null,
     val nrSsSinr: Int? = null
 )
+
+/**
+ * Persistent local Room entity storing a completed or interrupted Phase 3 diagnostic session.
+ */
+@Entity(
+    tableName = "diagnostic_sessions",
+    indices = [
+        Index(value = ["timestamp"]),
+        Index(value = ["networkType"]),
+        Index(value = ["overallStatus"])
+    ]
+)
+data class DiagnosticSessionEntity(
+    @PrimaryKey(autoGenerate = true)
+    val id: Long = 0L,
+    val timestamp: Long,
+    val networkType: String,
+    val internetStatus: String,
+    val overallStatus: String,
+    val averageLatency: Double? = null,
+    val averageJitter: Double? = null,
+    val packetLossOrProbeFailureRate: Double? = null,
+    val probeMethodLabel: String? = null,
+    val dnsStatus: String? = null,
+    val gatewayStatus: String? = null,
+    val httpsStatus: String? = null,
+    val summary: String,
+    val interrupted: Boolean = false
+)
+
+/**
+ * Persistent local Room entity storing individual DNS diagnostic records linked to a session.
+ */
+@Entity(
+    tableName = "dns_diagnostics",
+    indices = [
+        Index(value = ["sessionId"]),
+        Index(value = ["timestamp"])
+    ]
+)
+data class DnsDiagnosticEntity(
+    @PrimaryKey(autoGenerate = true)
+    val id: Long = 0L,
+    val sessionId: Long,
+    val resolverAddress: String,
+    val domain: String,
+    val responseTime: Long? = null,
+    val resolvedAddress: String? = null,
+    val success: Boolean,
+    val errorMessage: String? = null,
+    val timestamp: Long
+)
+
+/**
+ * Persistent local Room entity storing individual latency probe records linked to a session.
+ */
+@Entity(
+    tableName = "latency_diagnostics",
+    indices = [
+        Index(value = ["sessionId"]),
+        Index(value = ["timestamp"])
+    ]
+)
+data class LatencyDiagnosticEntity(
+    @PrimaryKey(autoGenerate = true)
+    val id: Long = 0L,
+    val sessionId: Long,
+    val destination: String,
+    val probeMethod: String,
+    val latency: Double? = null,
+    val success: Boolean,
+    val timestamp: Long
+)
+

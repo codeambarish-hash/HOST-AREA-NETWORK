@@ -21,7 +21,10 @@ class HanDiagnosticsRepository(
     private val networkEventDao: NetworkEventDao,
     private val sessionDao: NetworkMonitoringSessionDao? = null,
     private val trafficSnapshotDao: NetworkTrafficSnapshotDao? = null,
-    private val signalMeasurementDao: SignalMeasurementDao? = null
+    private val signalMeasurementDao: SignalMeasurementDao? = null,
+    private val diagnosticSessionDao: DiagnosticSessionDao? = null,
+    private val dnsDiagnosticDao: DnsDiagnosticDao? = null,
+    private val latencyDiagnosticDao: LatencyDiagnosticDao? = null
 ) {
     val allDiagnostics: Flow<List<SignalDiagnosticEntity>> = diagnosticDao.observeAll()
     val latestDiagnostic: Flow<SignalDiagnosticEntity?> = diagnosticDao.observeLatest()
@@ -93,6 +96,43 @@ class HanDiagnosticsRepository(
         signalMeasurementDao?.deleteOlderThan(olderThanMillis)
     }
 
+    fun observeDiagnosticSessions(limit: Int = 50): Flow<List<DiagnosticSessionEntity>>? =
+        diagnosticSessionDao?.observeRecent(limit)
+
+    suspend fun insertDiagnosticSessionBundle(
+        session: DiagnosticSessionEntity,
+        dnsRecords: List<DnsDiagnosticEntity> = emptyList(),
+        latencyRecords: List<LatencyDiagnosticEntity> = emptyList()
+    ): Long? {
+        val dao = diagnosticSessionDao ?: return null
+        val sessionId = dao.insert(session.copy(id = 0L))
+        if (dnsRecords.isNotEmpty()) {
+            dnsDiagnosticDao?.insertAll(dnsRecords.map { it.copy(id = 0L, sessionId = sessionId) })
+        }
+        if (latencyRecords.isNotEmpty()) {
+            latencyDiagnosticDao?.insertAll(latencyRecords.map { it.copy(id = 0L, sessionId = sessionId) })
+        }
+        return sessionId
+    }
+
+    suspend fun getDnsRecordsForSession(sessionId: Long): List<DnsDiagnosticEntity> =
+        dnsDiagnosticDao?.getBySession(sessionId).orEmpty()
+
+    suspend fun getLatencyRecordsForSession(sessionId: Long): List<LatencyDiagnosticEntity> =
+        latencyDiagnosticDao?.getBySession(sessionId).orEmpty()
+
+    suspend fun deleteDiagnosticSession(sessionId: Long) {
+        dnsDiagnosticDao?.deleteBySession(sessionId)
+        latencyDiagnosticDao?.deleteBySession(sessionId)
+        diagnosticSessionDao?.deleteById(sessionId)
+    }
+
+    suspend fun deleteAllDiagnosticSessions() {
+        dnsDiagnosticDao?.deleteAll()
+        latencyDiagnosticDao?.deleteAll()
+        diagnosticSessionDao?.deleteAll()
+    }
+
     suspend fun deleteDiagnostic(id: Long) = diagnosticDao.deleteById(id)
     suspend fun deleteSpeedTest(id: Long) = speedTestDao.deleteById(id)
     suspend fun deleteNetworkEvent(id: Long) = networkEventDao.deleteById(id)
@@ -104,6 +144,9 @@ class HanDiagnosticsRepository(
         sessionDao?.deleteAll()
         trafficSnapshotDao?.deleteAll()
         signalMeasurementDao?.deleteAll()
+        dnsDiagnosticDao?.deleteAll()
+        latencyDiagnosticDao?.deleteAll()
+        diagnosticSessionDao?.deleteAll()
     }
 
     suspend fun getAllDiagnosticsSnapshot(): List<SignalDiagnosticEntity> = diagnosticDao.getAllSnapshot()

@@ -14,9 +14,12 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         NetworkEventEntity::class,
         NetworkMonitoringSessionEntity::class,
         NetworkTrafficSnapshotEntity::class,
-        SignalMeasurementEntity::class
+        SignalMeasurementEntity::class,
+        DiagnosticSessionEntity::class,
+        DnsDiagnosticEntity::class,
+        LatencyDiagnosticEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class HanDatabase : RoomDatabase() {
@@ -26,6 +29,9 @@ abstract class HanDatabase : RoomDatabase() {
     abstract fun networkMonitoringSessionDao(): NetworkMonitoringSessionDao
     abstract fun networkTrafficSnapshotDao(): NetworkTrafficSnapshotDao
     abstract fun signalMeasurementDao(): SignalMeasurementDao
+    abstract fun diagnosticSessionDao(): DiagnosticSessionDao
+    abstract fun dnsDiagnosticDao(): DnsDiagnosticDao
+    abstract fun latencyDiagnosticDao(): LatencyDiagnosticDao
 
     companion object {
         private const val DATABASE_NAME = "han_local_diagnostics.db"
@@ -136,6 +142,94 @@ abstract class HanDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Non-destructive migration from v3 to v4:
+         * - Preserves all v1, v2, and v3 records intact.
+         * - Adds diagnostic_sessions, dns_diagnostics, and latency_diagnostics tables with indexes.
+         */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS diagnostic_sessions (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        timestamp INTEGER NOT NULL,
+                        networkType TEXT NOT NULL,
+                        internetStatus TEXT NOT NULL,
+                        overallStatus TEXT NOT NULL,
+                        averageLatency REAL,
+                        averageJitter REAL,
+                        packetLossOrProbeFailureRate REAL,
+                        probeMethodLabel TEXT,
+                        dnsStatus TEXT,
+                        gatewayStatus TEXT,
+                        httpsStatus TEXT,
+                        summary TEXT NOT NULL,
+                        interrupted INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_diagnostic_sessions_timestamp " +
+                        "ON diagnostic_sessions (timestamp)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_diagnostic_sessions_networkType " +
+                        "ON diagnostic_sessions (networkType)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_diagnostic_sessions_overallStatus " +
+                        "ON diagnostic_sessions (overallStatus)"
+                )
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS dns_diagnostics (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        sessionId INTEGER NOT NULL,
+                        resolverAddress TEXT NOT NULL,
+                        domain TEXT NOT NULL,
+                        responseTime INTEGER,
+                        resolvedAddress TEXT,
+                        success INTEGER NOT NULL,
+                        errorMessage TEXT,
+                        timestamp INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_dns_diagnostics_sessionId " +
+                        "ON dns_diagnostics (sessionId)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_dns_diagnostics_timestamp " +
+                        "ON dns_diagnostics (timestamp)"
+                )
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS latency_diagnostics (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        sessionId INTEGER NOT NULL,
+                        destination TEXT NOT NULL,
+                        probeMethod TEXT NOT NULL,
+                        latency REAL,
+                        success INTEGER NOT NULL,
+                        timestamp INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_latency_diagnostics_sessionId " +
+                        "ON latency_diagnostics (sessionId)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_latency_diagnostics_timestamp " +
+                        "ON latency_diagnostics (timestamp)"
+                )
+            }
+        }
+
         @Volatile
         private var INSTANCE: HanDatabase? = null
 
@@ -146,7 +240,7 @@ abstract class HanDatabase : RoomDatabase() {
                     HanDatabase::class.java,
                     DATABASE_NAME
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
                     .also { INSTANCE = it }
             }
