@@ -56,8 +56,10 @@ import com.example.data.local.HanSettings
 import com.example.data.local.SpeedUnit
 import com.example.data.local.ThemeMode
 import com.example.data.telemetry.MonitoringConfig
+import com.example.overlay.OverlayUiSnapshot
 import com.example.ui.components.BackgroundMonitoringToggleRow
 import com.example.ui.components.FeedbackType
+import com.example.ui.components.FloatingOverlayCard
 import com.example.ui.components.HanCard
 import com.example.ui.components.HanCompanyFooter
 import com.example.ui.components.HomeScreenWidgetsCard
@@ -96,6 +98,10 @@ fun SettingsScreen(
     onOpenDataUsage: () -> Unit = {},
     onOpenHealthAssistant: () -> Unit = {},
     onOpenProductionReadiness: () -> Unit = {},
+    overlayState: OverlayUiSnapshot = OverlayUiSnapshot(),
+    onToggleFloatingOverlay: (Boolean) -> Unit = {},
+    onOpenOverlaySettings: () -> Unit = {},
+    onStopOverlayMonitoring: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -215,6 +221,16 @@ fun SettingsScreen(
             // Home Screen Widgets (one-tap native pinning)
             item {
                 HomeScreenWidgetsCard(onShowFeedback = onShowFeedback)
+            }
+
+            // Phase 11 System-Level Floating Dynamic Island Overlay
+            item {
+                FloatingOverlayCard(
+                    overlayState = overlayState,
+                    onToggleOverlay = onToggleFloatingOverlay,
+                    onOpenOverlaySettings = onOpenOverlaySettings,
+                    onStopMonitoringAndHide = onStopOverlayMonitoring
+                )
             }
 
             // Phase 7 Smart Alerts, Quiet Hours & Background Rules shortcut

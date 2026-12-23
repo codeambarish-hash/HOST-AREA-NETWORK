@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.content.res.Configuration
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
@@ -17,40 +18,122 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
+import com.example.alerts.BackgroundMonitoringManager
 import com.example.monitoring.HanMonitoringHolder
 import com.example.monitoring.Phase1Formatters
 import com.example.monitoring.Phase1MonitoringState
+import com.example.overlay.DynamicIslandOverlayController
+import com.example.overlay.OverlayPermissionStatus
+import com.example.overlay.OverlayPreferences
+import com.example.overlay.OverlayStateResolver
 import com.example.widget.HanWidgetIntents
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
  * Optional, user-initiated foreground service keeping HAN Phase 1 real-time network
- * monitoring active when the app is not visible.
+ * monitoring active when the app is not visible, and hosting the Phase 11 system-level
+ * Dynamic Island floating overlay when enabled and permitted.
  *
  * Uses `specialUse` foregroundServiceType for continuous user-initiated connectivity
  * monitoring, shares the single [HanMonitoringHolder] engine instance to avoid duplicate
- * monitoring loops, and exposes an explicit Stop action inside its notification.
+ * monitoring loops or duplicate windows, and exposes an explicit Stop action inside both
+ * the notification and expanded overlay.
  */
 class NetworkMonitoringService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private lateinit var overlayPrefs: OverlayPreferences
+    private lateinit var overlayController: DynamicIslandOverlayController
+    private var overlayObserverJob: Job? = null
+
+    @Volatile
+    private var lastOverlayAttached: Boolean = false
+
+    override fun onCreate() {
+        super.onCreate()
+        overlayPrefs = OverlayPreferences(applicationContext)
+        overlayController = DynamicIslandOverlayController(
+            context = applicationContext,
+            onStopMonitoringRequested = { stopMonitoringAndSelf() },
+            onAttachmentChanged = { attached ->
+                if (lastOverlayAttached != attached) {
+                    lastOverlayAttached = attached
+                    val enabled = overlayPrefs.isOverlayEnabled()
+                    val permissionGranted =
+                        OverlayStateResolver.checkPermission(applicationContext) == OverlayPermissionStatus.GRANTED
+                    HanMonitoringHolder.refreshOverlayState(
+                        context = applicationContext,
+                        isOverlayEnabled = enabled,
+                        isOverlayVisible = attached,
+                        isUsingNotificationFallback = enabled && !permissionGranted
+                    )
+                }
+            }
+        )
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         ensureNotificationChannel(this)
-        if (intent?.action == ACTION_STOP) {
-            stopMonitoringAndSelf()
-            return START_NOT_STICKY
+        when (intent?.action) {
+            ACTION_STOP -> {
+                stopMonitoringAndSelf()
+                return START_NOT_STICKY
+            }
+            ACTION_STOP_OVERLAY -> {
+                overlayPrefs.setOverlayEnabled(false)
+                if (!BackgroundMonitoringManager.isForegroundServiceRunning) {
+                    overlayController.detach()
+                    HanMonitoringHolder.refreshOverlayState(
+                        context = applicationContext,
+                        isOverlayEnabled = false,
+                        isOverlayVisible = false,
+                        isUsingNotificationFallback = false
+                    )
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
+                serviceScope.launch(Dispatchers.Main.immediate) {
+                    overlayController.detach()
+                    HanMonitoringHolder.refreshOverlayState(
+                        context = applicationContext,
+                        isOverlayEnabled = false,
+                        isOverlayVisible = false,
+                        isUsingNotificationFallback = false
+                    )
+                }
+                updateNotificationSafely(HanMonitoringHolder.getEngine(applicationContext).state.value)
+                return START_STICKY
+            }
+            ACTION_START_OVERLAY -> {
+                overlayPrefs.setOverlayEnabled(true)
+            }
+            ACTION_REFRESH_OVERLAY -> {
+                if (!BackgroundMonitoringManager.isForegroundServiceRunning) {
+                    syncOverlayStateOnly()
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
+                val engine = HanMonitoringHolder.getEngine(applicationContext)
+                serviceScope.launch {
+                    syncOverlayWithSnapshot()
+                }
+                updateNotificationSafely(engine.state.value)
+                return START_STICKY
+            }
         }
 
         val engine = HanMonitoringHolder.getEngine(applicationContext)
-        val initialNotification = buildNotification(this, engine.state.value)
+        val usingFallback = isUsingNotificationFallback()
+        val initialNotification = buildNotification(this, engine.state.value, usingFallback)
         val startedForeground = runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 startForeground(
@@ -73,27 +156,125 @@ class NetworkMonitoringService : Service() {
             updateNotificationSafely(state)
         }
 
-        com.example.alerts.BackgroundMonitoringManager.isForegroundServiceRunning = true
+        BackgroundMonitoringManager.isForegroundServiceRunning = true
+        startOverlayObserverIfNeeded()
         serviceScope.launch {
             engine.start()
+            syncOverlayWithSnapshot()
         }
 
         return START_STICKY
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (::overlayController.isInitialized) {
+            overlayController.repositionOnConfigChange()
+        }
+    }
+
     override fun onDestroy() {
-        com.example.alerts.BackgroundMonitoringManager.isForegroundServiceRunning = false
+        overlayObserverJob?.cancel()
+        overlayObserverJob = null
+        if (::overlayController.isInitialized) {
+            overlayController.detach()
+        }
+        BackgroundMonitoringManager.isForegroundServiceRunning = false
         HanMonitoringHolder.setNotificationCallback(null)
+        if (::overlayPrefs.isInitialized) {
+            HanMonitoringHolder.refreshOverlayState(
+                context = applicationContext,
+                isOverlayEnabled = overlayPrefs.isOverlayEnabled(),
+                isOverlayVisible = false,
+                isUsingNotificationFallback = false
+            )
+        }
         serviceScope.cancel()
         super.onDestroy()
     }
 
+    private fun startOverlayObserverIfNeeded() {
+        if (overlayObserverJob?.isActive == true) return
+        val engine = HanMonitoringHolder.getEngine(applicationContext)
+        overlayObserverJob = serviceScope.launch {
+            combine(
+                engine.state,
+                HanMonitoringHolder.latestNetworkSnapshot
+            ) { _, _ -> Unit }.collect {
+                syncOverlayWithSnapshot()
+            }
+        }
+    }
+
+    private suspend fun syncOverlayWithSnapshot() {
+        val enabled = overlayPrefs.isOverlayEnabled()
+        val permission = OverlayStateResolver.checkPermission(applicationContext)
+        val shouldShowOverlay = enabled && permission == OverlayPermissionStatus.GRANTED
+        val fallback = enabled && permission != OverlayPermissionStatus.GRANTED
+
+        val candidateSnapshot = HanMonitoringHolder.refreshOverlayState(
+            context = applicationContext,
+            isOverlayEnabled = enabled,
+            isOverlayVisible = if (shouldShowOverlay) lastOverlayAttached else false,
+            isUsingNotificationFallback = fallback
+        )
+
+        withContext(Dispatchers.Main.immediate) {
+            val attached = if (shouldShowOverlay) {
+                overlayController.attach(candidateSnapshot)
+            } else {
+                if (overlayController.isShowing()) {
+                    overlayController.detach()
+                }
+                false
+            }
+            lastOverlayAttached = attached
+            HanMonitoringHolder.refreshOverlayState(
+                context = applicationContext,
+                isOverlayEnabled = enabled,
+                isOverlayVisible = attached,
+                isUsingNotificationFallback = enabled && !attached
+            )
+        }
+
+        if (fallback) {
+            updateNotificationSafely(HanMonitoringHolder.getEngine(applicationContext).state.value)
+        }
+    }
+
+    private fun syncOverlayStateOnly() {
+        val enabled = overlayPrefs.isOverlayEnabled()
+        val permission = OverlayStateResolver.checkPermission(applicationContext)
+        HanMonitoringHolder.refreshOverlayState(
+            context = applicationContext,
+            isOverlayEnabled = enabled,
+            isOverlayVisible = false,
+            isUsingNotificationFallback = enabled && permission != OverlayPermissionStatus.GRANTED
+        )
+    }
+
+    private fun isUsingNotificationFallback(): Boolean {
+        val enabled = overlayPrefs.isOverlayEnabled()
+        val permission = OverlayStateResolver.checkPermission(applicationContext)
+        return enabled && permission != OverlayPermissionStatus.GRANTED
+    }
+
     private fun stopMonitoringAndSelf() {
+        overlayObserverJob?.cancel()
+        overlayObserverJob = null
+        overlayPrefs.setOverlayEnabled(false)
         HanMonitoringHolder.setNotificationCallback(null)
         val engine = HanMonitoringHolder.getEngine(applicationContext)
         serviceScope.launch {
             runCatching { engine.stop() }
             withContext(Dispatchers.Main.immediate) {
+                overlayController.detach()
+                HanMonitoringHolder.refreshOverlayState(
+                    context = applicationContext,
+                    isOverlayEnabled = false,
+                    isOverlayVisible = false,
+                    isUsingNotificationFallback = false
+                )
                 runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
                 stopSelf()
             }
@@ -107,7 +288,11 @@ class NetworkMonitoringService : Service() {
                 Manifest.permission.POST_NOTIFICATIONS
             ) == PackageManager.PERMISSION_GRANTED
         if (!canNotify) return
-        val notification = buildNotification(applicationContext, state)
+        val notification = buildNotification(
+            applicationContext,
+            state,
+            overlayFallback = isUsingNotificationFallback()
+        )
         runCatching {
             NotificationManagerCompat.from(applicationContext).notify(NOTIFICATION_ID, notification)
         }
@@ -118,12 +303,38 @@ class NetworkMonitoringService : Service() {
         const val NOTIFICATION_ID = 4102
         const val ACTION_START = "com.example.han.monitoring.ACTION_START"
         const val ACTION_STOP = "com.example.han.monitoring.ACTION_STOP"
+        const val ACTION_START_OVERLAY = "com.example.han.monitoring.ACTION_START_OVERLAY"
+        const val ACTION_STOP_OVERLAY = "com.example.han.monitoring.ACTION_STOP_OVERLAY"
+        const val ACTION_REFRESH_OVERLAY = "com.example.han.monitoring.ACTION_REFRESH_OVERLAY"
 
         fun start(context: Context) {
             val intent = Intent(context, NetworkMonitoringService::class.java).apply {
                 action = ACTION_START
             }
             ContextCompat.startForegroundService(context, intent)
+        }
+
+        fun startOverlay(context: Context) {
+            val intent = Intent(context, NetworkMonitoringService::class.java).apply {
+                action = ACTION_START_OVERLAY
+            }
+            ContextCompat.startForegroundService(context, intent)
+        }
+
+        fun stopOverlay(context: Context) {
+            if (!BackgroundMonitoringManager.isForegroundServiceRunning) return
+            val intent = Intent(context, NetworkMonitoringService::class.java).apply {
+                action = ACTION_STOP_OVERLAY
+            }
+            runCatching { context.startService(intent) }
+        }
+
+        fun refreshOverlay(context: Context) {
+            if (!BackgroundMonitoringManager.isForegroundServiceRunning) return
+            val intent = Intent(context, NetworkMonitoringService::class.java).apply {
+                action = ACTION_REFRESH_OVERLAY
+            }
+            runCatching { context.startService(intent) }
         }
 
         fun stop(context: Context) {
@@ -149,7 +360,11 @@ class NetworkMonitoringService : Service() {
             }
         }
 
-        private fun buildNotification(context: Context, state: Phase1MonitoringState): Notification {
+        private fun buildNotification(
+            context: Context,
+            state: Phase1MonitoringState,
+            overlayFallback: Boolean = false
+        ): Notification {
             val openIntent = Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
                 putExtra(HanWidgetIntents.EXTRA_NAV_DESTINATION, HanWidgetIntents.DEST_DASHBOARD)
@@ -172,7 +387,8 @@ class NetworkMonitoringService : Service() {
             )
 
             val conn = state.connectionState
-            val title = "${conn.networkTypeLabel} • ${conn.internetAvailability.label}"
+            val baseTitle = "${conn.networkTypeLabel} • ${conn.internetAvailability.label}"
+            val title = if (overlayFallback) "$baseTitle (Fallback)" else baseTitle
             val dl = Phase1Formatters.formatBytesPerSecond(
                 state.trafficRate.downloadBytesPerSec,
                 state.trafficRate.isDeviceTrafficSupported
@@ -182,7 +398,11 @@ class NetworkMonitoringService : Service() {
                 state.trafficRate.isDeviceTrafficSupported
             )
             val uptime = Phase1Formatters.formatDurationHms(state.uptime.currentStateDurationMs)
-            val content = "↓ $dl  ↑ $ul  •  $uptime"
+            val content = if (overlayFallback) {
+                "↓ $dl  ↑ $ul  •  Grant overlay access for floating capsule"
+            } else {
+                "↓ $dl  ↑ $ul  •  $uptime"
+            }
 
             return NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_han_widget_logo)

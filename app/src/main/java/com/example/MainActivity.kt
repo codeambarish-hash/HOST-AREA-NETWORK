@@ -266,6 +266,7 @@ private fun HanAppShell(
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_START -> viewModel.onAppVisibilityChanged(true)
+                Lifecycle.Event.ON_RESUME -> viewModel.refreshOverlayPermissionAndState()
                 Lifecycle.Event.ON_STOP -> viewModel.onAppVisibilityChanged(false)
                 else -> Unit
             }
@@ -310,6 +311,7 @@ private fun HanAppShell(
     val phase8State by viewModel.phase8State.collectAsStateWithLifecycle()
     val phase9State by viewModel.phase9State.collectAsStateWithLifecycle()
     val phase10State by viewModel.phase10State.collectAsStateWithLifecycle()
+    val overlayState by viewModel.overlayState.collectAsStateWithLifecycle()
     val recoveryWarning by viewModel.recoveryWarning.collectAsStateWithLifecycle()
     val feedbackMessage by viewModel.feedbackMessage.collectAsStateWithLifecycle()
 
@@ -824,7 +826,11 @@ private fun HanAppShell(
                             onOpenSmartAlerts = { navigateSecondary(HanRoutes.SMART_ALERTS) },
                             onOpenDataUsage = { navigateSecondary(HanRoutes.DATA_USAGE) },
                             onOpenHealthAssistant = { navigateSecondary(HanRoutes.HEALTH_ASSISTANT) },
-                            onOpenProductionReadiness = { navigateSecondary(HanRoutes.PRODUCTION_READINESS) }
+                            onOpenProductionReadiness = { navigateSecondary(HanRoutes.PRODUCTION_READINESS) },
+                            overlayState = overlayState,
+                            onToggleFloatingOverlay = { viewModel.setFloatingOverlayEnabled(it) },
+                            onOpenOverlaySettings = { viewModel.openOverlayPermissionSettings() },
+                            onStopOverlayMonitoring = { viewModel.stopFloatingOverlayAndMonitoring() }
                         )
                     }
                     composable(HanRoutes.WIFI) {

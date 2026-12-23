@@ -111,6 +111,10 @@ import com.example.monitoring.common.SignalHistoryCollector
 import com.example.monitoring.wifi.WifiScanManager
 import com.example.monitoring.wifi.WifiScanState
 import com.example.monitoring.wifi.WifiScanStatus
+import com.example.overlay.OverlayPermissionStatus
+import com.example.overlay.OverlayPreferences
+import com.example.overlay.OverlayStateResolver
+import com.example.overlay.OverlayUiSnapshot
 import com.example.service.NetworkMonitoringService
 import com.example.data.telemetry.AndroidNetworkMonitor
 import com.example.data.telemetry.DefaultLiveMonitoringController
@@ -310,6 +314,8 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
     // Phase 1 single-source-of-truth monitoring engine shared with NetworkMonitoringService
     private val phase1Engine = HanMonitoringHolder.getEngine(application)
     val phase1State: StateFlow<Phase1MonitoringState> = phase1Engine.state
+    private val overlayPrefs = OverlayPreferences(application)
+    val overlayState: StateFlow<OverlayUiSnapshot> = HanMonitoringHolder.overlayState
 
     val monitoringSessions: StateFlow<List<NetworkMonitoringSessionEntity>> =
         hanDatabase.networkMonitoringSessionDao().observeAll().stateIn(
@@ -874,6 +880,21 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
         }
+        // Keep shared Phase 11 overlay state synced even when the foreground service is stopped
+        viewModelScope.launch(Dispatchers.IO) {
+            phase1Engine.state.collect {
+                if (!BackgroundMonitoringManager.isForegroundServiceRunning) {
+                    val enabled = overlayPrefs.isOverlayEnabled()
+                    val permission = OverlayStateResolver.checkPermission(getApplication())
+                    HanMonitoringHolder.refreshOverlayState(
+                        context = getApplication(),
+                        isOverlayEnabled = enabled,
+                        isOverlayVisible = false,
+                        isUsingNotificationFallback = enabled && permission != OverlayPermissionStatus.GRANTED
+                    )
+                }
+            }
+        }
         // Surface concise minimalist alerts from Phase 1 drop detector (if alerts enabled)
         viewModelScope.launch(Dispatchers.IO) {
             phase1Engine.events.collect { event ->
@@ -1426,10 +1447,118 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
 
     fun stopLiveMonitoring() {
         viewModelScope.launch(Dispatchers.IO) {
+            overlayPrefs.setOverlayEnabled(false)
             liveController.stop()
             phase1Engine.stop()
             runCatching { NetworkMonitoringService.stop(getApplication()) }
+            HanMonitoringHolder.refreshOverlayState(
+                context = getApplication(),
+                isOverlayEnabled = false,
+                isOverlayVisible = false,
+                isUsingNotificationFallback = false
+            )
             feedbackManager.showInfo("Monitoring stopped")
+        }
+    }
+
+    fun refreshOverlayPermissionAndState() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val ctx = getApplication<Application>()
+            val enabled = overlayPrefs.isOverlayEnabled()
+            val permission = OverlayStateResolver.checkPermission(ctx)
+            if (enabled && permission == OverlayPermissionStatus.GRANTED) {
+                if (BackgroundMonitoringManager.isForegroundServiceRunning) {
+                    runCatching { NetworkMonitoringService.refreshOverlay(ctx) }
+                } else {
+                    repository.setBackgroundMonitoringEnabled(true)
+                    phase1Engine.configureSampling(
+                        foregroundIntervalSec = settings.value.foregroundTrafficIntervalSec,
+                        backgroundIntervalSec = settings.value.backgroundTrafficIntervalSec,
+                        backgroundEnabled = true
+                    )
+                    phase1Engine.start()
+                    runCatching { NetworkMonitoringService.startOverlay(ctx) }
+                }
+            } else if (BackgroundMonitoringManager.isForegroundServiceRunning) {
+                runCatching { NetworkMonitoringService.refreshOverlay(ctx) }
+            }
+            HanMonitoringHolder.refreshOverlayState(
+                context = ctx,
+                isOverlayEnabled = enabled,
+                isOverlayVisible = HanMonitoringHolder.overlayState.value.isOverlayVisible &&
+                    enabled && permission == OverlayPermissionStatus.GRANTED,
+                isUsingNotificationFallback = enabled && permission != OverlayPermissionStatus.GRANTED
+            )
+        }
+    }
+
+    fun setFloatingOverlayEnabled(enabled: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val ctx = getApplication<Application>()
+            overlayPrefs.setOverlayEnabled(enabled)
+            if (enabled) {
+                val permission = OverlayStateResolver.checkPermission(ctx)
+                if (permission == OverlayPermissionStatus.GRANTED) {
+                    repository.setBackgroundMonitoringEnabled(true)
+                    phase1Engine.configureSampling(
+                        foregroundIntervalSec = settings.value.foregroundTrafficIntervalSec,
+                        backgroundIntervalSec = settings.value.backgroundTrafficIntervalSec,
+                        backgroundEnabled = true
+                    )
+                    phase1Engine.start()
+                    runCatching { NetworkMonitoringService.startOverlay(ctx) }
+                    HanMonitoringHolder.refreshOverlayState(
+                        context = ctx,
+                        isOverlayEnabled = true,
+                        isOverlayVisible = HanMonitoringHolder.overlayState.value.isOverlayVisible,
+                        isUsingNotificationFallback = false
+                    )
+                    feedbackManager.showSuccess("Floating overlay enabled")
+                } else {
+                    HanMonitoringHolder.refreshOverlayState(
+                        context = ctx,
+                        isOverlayEnabled = true,
+                        isOverlayVisible = false,
+                        isUsingNotificationFallback = true
+                    )
+                    feedbackManager.showWarning("Overlay permission required")
+                }
+            } else {
+                runCatching { NetworkMonitoringService.stopOverlay(ctx) }
+                HanMonitoringHolder.refreshOverlayState(
+                    context = ctx,
+                    isOverlayEnabled = false,
+                    isOverlayVisible = false,
+                    isUsingNotificationFallback = false
+                )
+                feedbackManager.showInfo("Floating overlay hidden")
+            }
+        }
+    }
+
+    fun openOverlayPermissionSettings() {
+        overlayPrefs.markDisclosureShown()
+        val opened = OverlayStateResolver.openOverlayPermissionSettings(getApplication())
+        if (!opened) {
+            feedbackManager.showError("Unable to open overlay settings")
+        }
+    }
+
+    fun stopFloatingOverlayAndMonitoring() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val ctx = getApplication<Application>()
+            overlayPrefs.setOverlayEnabled(false)
+            repository.setBackgroundMonitoringEnabled(false)
+            liveController.stop()
+            phase1Engine.stop()
+            runCatching { NetworkMonitoringService.stop(ctx) }
+            HanMonitoringHolder.refreshOverlayState(
+                context = ctx,
+                isOverlayEnabled = false,
+                isOverlayVisible = false,
+                isUsingNotificationFallback = false
+            )
+            feedbackManager.showInfo("Overlay & monitoring stopped")
         }
     }
 
