@@ -123,3 +123,16 @@ val DarkHanSemanticColors = HanSemanticColors(
 )
 
 val LocalHanSemanticColors = staticCompositionLocalOf { LightHanSemanticColors }
+
+// Dynamic Island-Inspired In-App Network Pill Palette (high-contrast obsidian capsule)
+val DynamicIslandBackground = Color(0xFF0A0C10)
+val DynamicIslandSurface = Color(0xFF151922)
+val DynamicIslandBorder = Color(0xFF283041)
+val DynamicIslandOnSurface = Color(0xFFF4F7FC)
+val DynamicIslandOnSurfaceMuted = Color(0xFF9BA6B8)
+val DynamicIslandConnected = Color(0xFF22C55E)
+val DynamicIslandDisconnected = Color(0xFFEF4444)
+val DynamicIslandWeak = Color(0xFFF97316)
+val DynamicIslandUnstable = Color(0xFFEAB308)
+val DynamicIslandInactive = Color(0xFF94A3B8)
+
