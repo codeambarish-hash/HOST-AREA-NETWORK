@@ -8,10 +8,13 @@ import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.hardware.display.DisplayManager
 import android.os.Build
 import android.transition.AutoTransition
 import android.transition.TransitionManager
+import android.util.Log
 import android.util.TypedValue
+import android.view.Display
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -34,7 +37,38 @@ class DynamicIslandOverlayController(
     private val onAttachmentChanged: (Boolean) -> Unit = {}
 ) {
     private val appContext = context.applicationContext
-    private val windowManager = appContext.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+    private var uiContext: Context = appContext
+    private var windowManager: WindowManager? = appContext.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+
+    private fun resolveOverlayContextAndWindowManager(): Pair<Context, WindowManager?> {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val display = appContext.getSystemService(DisplayManager::class.java)
+                ?.getDisplay(Display.DEFAULT_DISPLAY)
+            if (display != null) {
+                val windowCtx = runCatching {
+                    appContext.createWindowContext(
+                        display,
+                        WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                        null
+                    )
+                }.onFailure {
+                    Log.w(TAG, "createWindowContext failed; using application context", it)
+                }.getOrNull()
+                if (windowCtx != null) {
+                    val wm = windowCtx.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+                    if (wm != null) {
+                        uiContext = windowCtx
+                        windowManager = wm
+                        return windowCtx to wm
+                    }
+                }
+            }
+        }
+        val fallbackWm = appContext.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+        uiContext = appContext
+        windowManager = fallbackWm
+        return appContext to fallbackWm
+    }
 
     private var rootView: LinearLayout? = null
     private var layoutParams: WindowManager.LayoutParams? = null
@@ -62,10 +96,6 @@ class DynamicIslandOverlayController(
      * Returns true if the overlay window is actively attached.
      */
     fun attach(initialSnapshot: OverlayUiSnapshot): Boolean {
-        val wm = windowManager ?: run {
-            onAttachmentChanged(false)
-            return false
-        }
         if (OverlayStateResolver.checkPermission(appContext) != OverlayPermissionStatus.GRANTED) {
             detach()
             return false
@@ -75,9 +105,16 @@ class DynamicIslandOverlayController(
             return true
         }
 
-        val placement = OverlayCutoutPositioner.calculate(appContext, wm)
+        val (overlayCtx, wm) = resolveOverlayContextAndWindowManager()
+        if (wm == null) {
+            Log.w(TAG, "WindowManager unavailable; cannot attach overlay")
+            onAttachmentChanged(false)
+            return false
+        }
+
+        val placement = OverlayCutoutPositioner.calculate(overlayCtx, wm)
         currentPlacement = placement
-        val view = buildCapsuleView(placement)
+        val view = buildCapsuleView(overlayCtx, placement)
         val params = createLayoutParams(placement)
 
         return runCatching {
@@ -90,7 +127,8 @@ class DynamicIslandOverlayController(
             update(initialSnapshot)
             onAttachmentChanged(true)
             true
-        }.getOrElse {
+        }.getOrElse { error ->
+            Log.w(TAG, "Failed to attach floating overlay window", error)
             rootView = null
             layoutParams = null
             isAttached = false
@@ -154,7 +192,7 @@ class DynamicIslandOverlayController(
         val params = layoutParams ?: return
         if (!isAttached) return
 
-        val placement = OverlayCutoutPositioner.calculate(appContext, wm)
+        val placement = OverlayCutoutPositioner.calculate(uiContext, wm)
         currentPlacement = placement
         params.gravity = placement.gravity
         params.x = placement.x
@@ -165,6 +203,7 @@ class DynamicIslandOverlayController(
             params.width = WindowManager.LayoutParams.WRAP_CONTENT
         }
         runCatching { wm.updateViewLayout(view, params) }
+            .onFailure { Log.w(TAG, "Failed to reposition overlay on config change", it) }
     }
 
     /**
@@ -176,6 +215,7 @@ class DynamicIslandOverlayController(
         val view = rootView
         if (wm != null && view != null && isAttached) {
             runCatching { wm.removeView(view) }
+                .onFailure { Log.w(TAG, "Failed to remove overlay window", it) }
         }
         rootView = null
         layoutParams = null
@@ -200,7 +240,7 @@ class DynamicIslandOverlayController(
         val root = rootView ?: return
         val expanded = expandedContainer ?: return
         val params = layoutParams ?: return
-        val placement = currentPlacement ?: OverlayCutoutPositioner.calculate(appContext, wm).also {
+        val placement = currentPlacement ?: OverlayCutoutPositioner.calculate(uiContext, wm).also {
             currentPlacement = it
         }
 
@@ -216,6 +256,7 @@ class DynamicIslandOverlayController(
         root.background = capsuleDrawable(cornerRadiusPx)
 
         runCatching { wm.updateViewLayout(root, params) }
+            .onFailure { Log.w(TAG, "Failed to update overlay layout during toggle", it) }
     }
 
     private fun createLayoutParams(placement: OverlayPlacement): WindowManager.LayoutParams {
@@ -245,8 +286,8 @@ class DynamicIslandOverlayController(
         }
     }
 
-    private fun buildCapsuleView(placement: OverlayPlacement): LinearLayout {
-        val root = LinearLayout(appContext).apply {
+    private fun buildCapsuleView(viewContext: Context, placement: OverlayPlacement): LinearLayout {
+        val root = LinearLayout(viewContext).apply {
             orientation = LinearLayout.VERTICAL
             background = capsuleDrawable(dp(28f).toFloat())
             setPadding(dp(14f), dp(8f), dp(14f), dp(8f))
@@ -375,6 +416,7 @@ class DynamicIslandOverlayController(
                 putExtra(HanWidgetIntents.EXTRA_NAV_DESTINATION, HanWidgetIntents.DEST_DASHBOARD)
             }
             runCatching { appContext.startActivity(openIntent) }
+                .onFailure { Log.w(TAG, "Failed to open HAN from overlay", it) }
             if (isExpanded) toggleExpanded()
         })
         actions.addView(createActionButton("Stop", COLOR_DISCONNECTED) {
@@ -491,6 +533,7 @@ class DynamicIslandOverlayController(
         ).toInt()
 
     companion object {
+        private const val TAG = "HanOverlay"
         private val COLOR_PURE_BLACK = Color.parseColor("#000000")
         private val COLOR_SURFACE = Color.parseColor("#12161E")
         private val COLOR_BORDER = Color.parseColor("#2A3242")

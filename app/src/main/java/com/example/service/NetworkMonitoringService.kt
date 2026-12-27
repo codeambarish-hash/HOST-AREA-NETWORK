@@ -13,6 +13,7 @@ import android.content.pm.ServiceInfo
 import android.content.res.Configuration
 import android.os.Build
 import android.os.IBinder
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -89,6 +90,7 @@ class NetworkMonitoringService : Service() {
                 return START_NOT_STICKY
             }
             ACTION_STOP_OVERLAY -> {
+                overlayPrefs.setPendingEnableAfterGrant(false)
                 overlayPrefs.setOverlayEnabled(false)
                 if (!BackgroundMonitoringManager.isForegroundServiceRunning) {
                     overlayController.detach()
@@ -114,7 +116,18 @@ class NetworkMonitoringService : Service() {
                 return START_STICKY
             }
             ACTION_START_OVERLAY -> {
+                overlayPrefs.setPendingEnableAfterGrant(false)
                 overlayPrefs.setOverlayEnabled(true)
+                if (BackgroundMonitoringManager.isForegroundServiceRunning) {
+                    val engine = HanMonitoringHolder.getEngine(applicationContext)
+                    startOverlayObserverIfNeeded()
+                    serviceScope.launch {
+                        engine.start()
+                        syncOverlayWithSnapshot()
+                    }
+                    updateNotificationSafely(engine.state.value)
+                    return START_STICKY
+                }
             }
             ACTION_REFRESH_OVERLAY -> {
                 if (!BackgroundMonitoringManager.isForegroundServiceRunning) {
@@ -145,7 +158,10 @@ class NetworkMonitoringService : Service() {
                 startForeground(NOTIFICATION_ID, initialNotification)
             }
             true
-        }.getOrDefault(false)
+        }.getOrElse { error ->
+            Log.w(TAG, "Failed to start foreground monitoring service", error)
+            false
+        }
 
         if (!startedForeground) {
             stopSelf()
@@ -228,12 +244,15 @@ class NetworkMonitoringService : Service() {
                 }
                 false
             }
+            if (shouldShowOverlay && !attached) {
+                Log.w(TAG, "Overlay permission granted but capsule failed to attach")
+            }
             lastOverlayAttached = attached
             HanMonitoringHolder.refreshOverlayState(
                 context = applicationContext,
                 isOverlayEnabled = enabled,
                 isOverlayVisible = attached,
-                isUsingNotificationFallback = enabled && !attached
+                isUsingNotificationFallback = fallback
             )
         }
 
@@ -262,11 +281,13 @@ class NetworkMonitoringService : Service() {
     private fun stopMonitoringAndSelf() {
         overlayObserverJob?.cancel()
         overlayObserverJob = null
+        overlayPrefs.setPendingEnableAfterGrant(false)
         overlayPrefs.setOverlayEnabled(false)
         HanMonitoringHolder.setNotificationCallback(null)
         val engine = HanMonitoringHolder.getEngine(applicationContext)
         serviceScope.launch {
             runCatching { engine.stop() }
+                .onFailure { Log.w(TAG, "Error stopping monitoring engine", it) }
             withContext(Dispatchers.Main.immediate) {
                 overlayController.detach()
                 HanMonitoringHolder.refreshOverlayState(
@@ -276,6 +297,7 @@ class NetworkMonitoringService : Service() {
                     isUsingNotificationFallback = false
                 )
                 runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+                    .onFailure { Log.w(TAG, "Failed to stop foreground notification", it) }
                 stopSelf()
             }
         }
@@ -295,10 +317,13 @@ class NetworkMonitoringService : Service() {
         )
         runCatching {
             NotificationManagerCompat.from(applicationContext).notify(NOTIFICATION_ID, notification)
+        }.onFailure {
+            Log.w(TAG, "Failed to update monitoring notification", it)
         }
     }
 
     companion object {
+        private const val TAG = "HanMonitoringService"
         const val CHANNEL_ID = "han_live_monitoring_channel"
         const val NOTIFICATION_ID = 4102
         const val ACTION_START = "com.example.han.monitoring.ACTION_START"
@@ -311,12 +336,24 @@ class NetworkMonitoringService : Service() {
             val intent = Intent(context, NetworkMonitoringService::class.java).apply {
                 action = ACTION_START
             }
+            if (BackgroundMonitoringManager.isForegroundServiceRunning) {
+                val sent = runCatching { context.startService(intent) }
+                    .onFailure { Log.w(TAG, "startService failed for running service", it) }
+                    .isSuccess
+                if (sent) return
+            }
             ContextCompat.startForegroundService(context, intent)
         }
 
         fun startOverlay(context: Context) {
             val intent = Intent(context, NetworkMonitoringService::class.java).apply {
                 action = ACTION_START_OVERLAY
+            }
+            if (BackgroundMonitoringManager.isForegroundServiceRunning) {
+                val sent = runCatching { context.startService(intent) }
+                    .onFailure { Log.w(TAG, "startService failed for ACTION_START_OVERLAY", it) }
+                    .isSuccess
+                if (sent) return
             }
             ContextCompat.startForegroundService(context, intent)
         }

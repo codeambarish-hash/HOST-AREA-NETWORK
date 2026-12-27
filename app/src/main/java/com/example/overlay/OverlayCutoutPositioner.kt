@@ -3,6 +3,7 @@ package com.example.overlay
 import android.content.Context
 import android.graphics.Rect
 import android.os.Build
+import android.util.Log
 import android.view.Gravity
 import android.view.WindowInsets
 import android.view.WindowManager
@@ -14,27 +15,30 @@ import android.view.WindowManager
  */
 object OverlayCutoutPositioner {
 
+    private const val TAG = "HanOverlayCutout"
+
     fun calculate(context: Context, windowManager: WindowManager): OverlayPlacement {
-        val density = context.resources.displayMetrics.density.coerceAtLeast(1f)
-        val screenWidth: Int
-        val statusBarTop: Int
-        val cutoutRects: List<Rect>
-        val cutoutSafeTop: Int
+        val dm = context.resources.displayMetrics
+        val density = dm.density.coerceAtLeast(1f)
+        var screenWidth = dm.widthPixels
+        var statusBarTop = getLegacyStatusBarHeight(context)
+        var cutoutRects: List<Rect> = emptyList()
+        var cutoutSafeTop = 0
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val metrics = windowManager.currentWindowMetrics
-            screenWidth = metrics.bounds.width()
-            val insets = metrics.windowInsets
-            statusBarTop = insets.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top
-            val cutout = insets.displayCutout
-            cutoutSafeTop = cutout?.safeInsetTop ?: 0
-            cutoutRects = cutout?.boundingRects ?: emptyList()
-        } else {
-            val dm = context.resources.displayMetrics
-            screenWidth = dm.widthPixels
-            statusBarTop = getLegacyStatusBarHeight(context)
-            cutoutSafeTop = 0
-            cutoutRects = emptyList()
+            runCatching {
+                val metrics = windowManager.currentWindowMetrics
+                if (metrics.bounds.width() > 0) {
+                    screenWidth = metrics.bounds.width()
+                }
+                val insets = metrics.windowInsets
+                statusBarTop = insets.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top
+                val cutout = insets.displayCutout
+                cutoutSafeTop = cutout?.safeInsetTop ?: 0
+                cutoutRects = cutout?.boundingRects ?: emptyList()
+            }.onFailure {
+                Log.w(TAG, "currentWindowMetrics unavailable; falling back to DisplayMetrics", it)
+            }
         }
 
         return computePlacement(

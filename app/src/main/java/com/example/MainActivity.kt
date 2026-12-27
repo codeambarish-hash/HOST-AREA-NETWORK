@@ -843,6 +843,8 @@ private fun HanAppShell(
                             overlayState = overlayState,
                             onToggleFloatingOverlay = { viewModel.setFloatingOverlayEnabled(it) },
                             onOpenOverlaySettings = { viewModel.openOverlayPermissionSettings() },
+                            onMarkOverlayPending = { viewModel.markOverlayEnablePending() },
+                            onOverlaySettingsReturned = { viewModel.onOverlaySettingsReturned() },
                             onStopOverlayMonitoring = { viewModel.stopFloatingOverlayAndMonitoring() }
                         )
                     }

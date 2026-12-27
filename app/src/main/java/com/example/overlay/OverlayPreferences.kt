@@ -21,9 +21,16 @@ class OverlayPreferences(context: Context) {
         prefs.edit().putBoolean(KEY_DISCLOSURE_SHOWN, true).apply()
     }
 
+    fun isPendingEnableAfterGrant(): Boolean = prefs.getBoolean(KEY_PENDING_ENABLE, false)
+
+    fun setPendingEnableAfterGrant(pending: Boolean) {
+        prefs.edit().putBoolean(KEY_PENDING_ENABLE, pending).apply()
+    }
+
     companion object {
         private const val PREFS_NAME = "han_phase11_overlay_prefs"
         private const val KEY_OVERLAY_ENABLED = "overlay_enabled"
         private const val KEY_DISCLOSURE_SHOWN = "disclosure_shown"
+        private const val KEY_PENDING_ENABLE = "pending_enable_after_grant"
     }
 }

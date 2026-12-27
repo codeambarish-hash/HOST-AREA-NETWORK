@@ -1,10 +1,15 @@
 package com.example.overlay
 
+import android.app.Activity
+import android.app.AppOpsManager
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.Process
 import android.provider.Settings
+import android.util.Log
 import com.example.data.local.NetworkTransport
 import com.example.data.telemetry.NetworkSnapshot
 import com.example.data.telemetry.SignalQuality
@@ -22,37 +27,114 @@ import com.example.monitoring.Phase1MonitoringState
  */
 object OverlayStateResolver {
 
+    private const val TAG = "HanOverlayPermission"
+
     fun checkPermission(context: Context): OverlayPermissionStatus {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            if (Settings.canDrawOverlays(context)) {
-                OverlayPermissionStatus.GRANTED
-            } else {
-                OverlayPermissionStatus.DENIED
-            }
-        } else {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+            return OverlayPermissionStatus.GRANTED
+        }
+        val canDraw = runCatching { Settings.canDrawOverlays(context) }
+            .onFailure { Log.w(TAG, "Settings.canDrawOverlays failed", it) }
+            .getOrDefault(false)
+        if (canDraw) return OverlayPermissionStatus.GRANTED
+
+        // Secondary strict AppOps check for Android builds where canDrawOverlays briefly lags after return.
+        // Only MODE_ALLOWED is accepted as granted.
+        return if (isSystemAlertWindowAllowedInAppOps(context)) {
             OverlayPermissionStatus.GRANTED
+        } else {
+            OverlayPermissionStatus.DENIED
+        }
+    }
+
+    private fun isSystemAlertWindowAllowedInAppOps(context: Context): Boolean {
+        val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager ?: return false
+        return runCatching {
+            val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                appOps.unsafeCheckOpNoThrow(
+                    AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW,
+                    Process.myUid(),
+                    context.packageName
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                appOps.checkOpNoThrow(
+                    AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW,
+                    Process.myUid(),
+                    context.packageName
+                )
+            }
+            mode == AppOpsManager.MODE_ALLOWED
+        }.onFailure {
+            Log.w(TAG, "AppOps OPSTR_SYSTEM_ALERT_WINDOW check failed", it)
+        }.getOrDefault(false)
+    }
+
+    private fun findActivity(context: Context): Activity? {
+        var current: Context? = context
+        while (current is ContextWrapper) {
+            if (current is Activity) return current
+            current = current.baseContext
+        }
+        return null
+    }
+
+    /**
+     * Ordered fallback list for opening overlay permission settings across stock Android 6–16,
+     * OEM ROMs (Samsung, Xiaomi, Oppo, Vivo), and emulators.
+     *
+     * When [forActivityResult] is `true`, `FLAG_ACTIVITY_NEW_TASK` is omitted so
+     * `ActivityResultLauncher` waits properly until the user returns from Settings.
+     */
+    fun buildOverlaySettingsIntents(
+        context: Context,
+        forActivityResult: Boolean = false
+    ): List<Intent> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return emptyList()
+        val pkgUri = Uri.fromParts("package", context.packageName, null)
+        val addNewTask = !forActivityResult && findActivity(context) == null
+
+        fun Intent.applyTaskFlag(): Intent = apply {
+            if (addNewTask) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+
+        return listOf(
+            // 1. Direct per-package "Display over other apps" screen
+            Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkgUri).applyTaskFlag(),
+            // 2. General "Display over other apps" list (reliable fallback on Android 11+ & OEM ROMs)
+            Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION).applyTaskFlag(),
+            // 3. App Info page (also required for Android 13–15+ "Allow restricted settings")
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri).applyTaskFlag(),
+            // 4. Last-resort system Settings root
+            Intent(Settings.ACTION_SETTINGS).applyTaskFlag()
+        )
+    }
+
+    fun buildAppDetailsIntent(
+        context: Context,
+        forActivityResult: Boolean = false
+    ): Intent {
+        val pkgUri = Uri.fromParts("package", context.packageName, null)
+        return Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri).apply {
+            if (!forActivityResult && findActivity(context) == null) {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
         }
     }
 
     fun openOverlayPermissionSettings(context: Context): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return false
-        val pkgUri = Uri.parse("package:${context.packageName}")
-        val overlayIntent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkgUri).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val launchContext = findActivity(context) ?: context
+        for (intent in buildOverlaySettingsIntents(launchContext)) {
+            val opened = runCatching {
+                launchContext.startActivity(intent)
+                true
+            }.onFailure {
+                Log.w(TAG, "Failed to launch overlay settings intent: ${intent.action}", it)
+            }.getOrDefault(false)
+            if (opened) return true
         }
-        val opened = runCatching {
-            context.startActivity(overlayIntent)
-            true
-        }.getOrDefault(false)
-        if (opened) return true
-
-        val detailsIntent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        return runCatching {
-            context.startActivity(detailsIntent)
-            true
-        }.getOrDefault(false)
+        return false
     }
 
     fun resolve(

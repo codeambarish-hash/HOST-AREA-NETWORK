@@ -1,5 +1,8 @@
 package com.example.ui.components
 
+import android.util.Log
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -22,16 +25,19 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.data.telemetry.SignalQuality
 import com.example.overlay.OverlayPermissionStatus
+import com.example.overlay.OverlayStateResolver
 import com.example.overlay.OverlayUiSnapshot
 import com.example.permissions.HanPermissionStatus
 
@@ -47,9 +53,53 @@ fun FloatingOverlayCard(
     onToggleOverlay: (Boolean) -> Unit,
     onOpenOverlaySettings: () -> Unit,
     onStopMonitoringAndHide: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onMarkOverlayPending: () -> Unit = {},
+    onOverlaySettingsReturned: () -> Unit = {}
 ) {
+    val context = LocalContext.current
     var showDisclosureDialog by remember { mutableStateOf(false) }
+
+    val overlaySettingsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        onOverlaySettingsReturned()
+    }
+
+    LaunchedEffect(overlayState.permissionStatus) {
+        if (overlayState.permissionStatus == OverlayPermissionStatus.GRANTED) {
+            showDisclosureDialog = false
+        }
+    }
+
+    fun launchOverlaySettingsWithFallback() {
+        onMarkOverlayPending()
+        val intents = OverlayStateResolver.buildOverlaySettingsIntents(context, forActivityResult = true)
+        for (intent in intents) {
+            val launched = runCatching {
+                overlaySettingsLauncher.launch(intent)
+                true
+            }.onFailure {
+                Log.w("HanOverlayCard", "Unable to launch intent ${intent.action}", it)
+            }.getOrDefault(false)
+            if (launched) return
+        }
+        onOpenOverlaySettings()
+    }
+
+    fun launchAppInfoSettings() {
+        onMarkOverlayPending()
+        val intent = OverlayStateResolver.buildAppDetailsIntent(context, forActivityResult = true)
+        val launched = runCatching {
+            overlaySettingsLauncher.launch(intent)
+            true
+        }.onFailure {
+            Log.w("HanOverlayCard", "Unable to launch App Info settings", it)
+        }.getOrDefault(false)
+        if (!launched) {
+            onOpenOverlaySettings()
+        }
+    }
 
     val (badgeLabel, badgeQuality) = when {
         overlayState.isOverlayEnabled && overlayState.isOverlayVisible ->
@@ -170,13 +220,21 @@ fun FloatingOverlayCard(
         AlertDialog(
             onDismissRequest = { showDisclosureDialog = false },
             title = { Text("Overlay Permission Required") },
-            text = { Text("Allow Display Over Other Apps to show the floating network capsule.") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Allow Display Over Other Apps to show the floating capsule.")
+                    Text(
+                        text = "If greyed out: App Info → ⋮ → Allow restricted settings.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
                         showDisclosureDialog = false
-                        onToggleOverlay(true)
-                        onOpenOverlaySettings()
+                        launchOverlaySettingsWithFallback()
                     },
                     modifier = Modifier.testTag("confirm_overlay_disclosure_btn")
                 ) {
@@ -184,11 +242,22 @@ fun FloatingOverlayCard(
                 }
             },
             dismissButton = {
-                TextButton(
-                    onClick = { showDisclosureDialog = false },
-                    modifier = Modifier.testTag("cancel_overlay_disclosure_btn")
-                ) {
-                    Text("Cancel")
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(
+                        onClick = {
+                            showDisclosureDialog = false
+                            launchAppInfoSettings()
+                        },
+                        modifier = Modifier.testTag("app_info_overlay_disclosure_btn")
+                    ) {
+                        Text("App Info")
+                    }
+                    TextButton(
+                        onClick = { showDisclosureDialog = false },
+                        modifier = Modifier.testTag("cancel_overlay_disclosure_btn")
+                    ) {
+                        Text("Cancel")
+                    }
                 }
             }
         )

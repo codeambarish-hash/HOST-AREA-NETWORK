@@ -104,6 +104,8 @@ fun SettingsScreen(
     overlayState: OverlayUiSnapshot = OverlayUiSnapshot(),
     onToggleFloatingOverlay: (Boolean) -> Unit = {},
     onOpenOverlaySettings: () -> Unit = {},
+    onMarkOverlayPending: () -> Unit = {},
+    onOverlaySettingsReturned: () -> Unit = {},
     onStopOverlayMonitoring: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -253,6 +255,8 @@ fun SettingsScreen(
                         overlayState = overlayState,
                         onToggleOverlay = onToggleFloatingOverlay,
                         onOpenOverlaySettings = onOpenOverlaySettings,
+                        onMarkOverlayPending = onMarkOverlayPending,
+                        onOverlaySettingsReturned = onOverlaySettingsReturned,
                         onStopMonitoringAndHide = onStopOverlayMonitoring
                     )
                 }

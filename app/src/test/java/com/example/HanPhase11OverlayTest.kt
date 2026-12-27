@@ -284,5 +284,33 @@ class HanPhase11OverlayTest {
 
         prefs.setOverlayEnabled(false)
         assertFalse(prefs.isOverlayEnabled())
+
+        prefs.setPendingEnableAfterGrant(true)
+        assertTrue(prefs.isPendingEnableAfterGrant())
+        prefs.setPendingEnableAfterGrant(false)
+        assertFalse(prefs.isPendingEnableAfterGrant())
+    }
+
+    @Test
+    fun buildOverlaySettingsIntents_includesOrderedFallbacksAndRespectsActivityResultFlag() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+
+        val forAppCtx = OverlayStateResolver.buildOverlaySettingsIntents(context, forActivityResult = false)
+        assertEquals(4, forAppCtx.size)
+        assertEquals(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, forAppCtx[0].action)
+        assertEquals("package:${context.packageName}", forAppCtx[0].dataString)
+        assertEquals(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, forAppCtx[1].action)
+        assertEquals(null, forAppCtx[1].dataString)
+        assertEquals(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, forAppCtx[2].action)
+        assertEquals(android.provider.Settings.ACTION_SETTINGS, forAppCtx[3].action)
+        assertTrue((forAppCtx[0].flags and android.content.Intent.FLAG_ACTIVITY_NEW_TASK) != 0)
+
+        val forResult = OverlayStateResolver.buildOverlaySettingsIntents(context, forActivityResult = true)
+        assertEquals(4, forResult.size)
+        assertEquals(0, forResult[0].flags and android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+
+        val appDetailsForResult = OverlayStateResolver.buildAppDetailsIntent(context, forActivityResult = true)
+        assertEquals(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, appDetailsForResult.action)
+        assertEquals(0, appDetailsForResult.flags and android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 }
