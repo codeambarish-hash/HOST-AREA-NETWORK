@@ -16,6 +16,7 @@ import com.example.data.local.StabilityLevel
 import com.example.data.local.ThemeMode
 import com.example.data.local.room.HanDiagnosticsRepository
 import com.example.data.local.room.NetworkEventEntity
+import com.example.data.local.room.SavedSignalPlaceRepository
 import com.example.data.local.room.SignalDiagnosticEntity
 import com.example.data.local.room.SpeedTestEntity
 import com.example.intelligence.IntelligenceSettings
@@ -41,6 +42,7 @@ import kotlinx.coroutines.flow.first
 
 class HanRepository(
     private val jsonStore: HanJsonStore,
+    private val savedSignalPlaceRepository: SavedSignalPlaceRepository,
     private val diagnosticsRepository: HanDiagnosticsRepository,
     private val preferences: HanPreferencesRepository,
     private val networkMonitor: AndroidNetworkMonitor,
@@ -48,7 +50,8 @@ class HanRepository(
     private val diagnosticsEngine: DiagnosticsEngine,
     private val networkOptimizer: NetworkOptimizer
 ) {
-    val places: Flow<List<SignalPlace>> = jsonStore.placesFlow
+    // Primary saved signal places source backed reactively by Room database
+    val places: Flow<List<SignalPlace>> = savedSignalPlaceRepository.allPlaces
     val measurements: Flow<List<MeasurementRecord>> = jsonStore.measurementsFlow
     val recoveryWarning: Flow<String?> = jsonStore.recoveryWarningFlow
     val settings: Flow<HanSettings> = preferences.settingsFlow
@@ -59,7 +62,11 @@ class HanRepository(
     val roomSpeedTests: Flow<List<SpeedTestEntity>> = diagnosticsRepository.allSpeedTests
     val roomNetworkEvents: Flow<List<NetworkEventEntity>> = diagnosticsRepository.allNetworkEvents
 
-    suspend fun initializeStore() = jsonStore.initialize()
+    suspend fun initializeStore() {
+        jsonStore.initialize()
+        // Safely migrate any pre-existing JSON places into Room once without overwriting Room edits
+        savedSignalPlaceRepository.migrateFromJsonIfNeeded(jsonStore.currentPlaces())
+    }
 
     fun dismissRecoveryWarning() = jsonStore.dismissRecoveryWarning()
 
@@ -92,14 +99,52 @@ class HanRepository(
 
     suspend fun buildRoomCsvExport(): String = diagnosticsRepository.buildRoomCsvExport()
 
-    // --- Places & Local JSON Store Operations ---
+    // --- Places (Room Database primary storage + JSON backup mirror) ---
 
-    suspend fun savePlace(place: SignalPlace): SignalPlace = jsonStore.savePlace(place)
+    suspend fun savePlace(place: SignalPlace): SignalPlace {
+        val saved = savedSignalPlaceRepository.savePlace(place)
+        jsonStore.savePlace(saved)
+        return saved
+    }
 
-    suspend fun updatePlace(place: SignalPlace): SignalPlace = jsonStore.updatePlace(place)
+    suspend fun updatePlace(place: SignalPlace): SignalPlace = savePlace(place)
 
-    suspend fun deletePlace(placeId: String, deleteAssociatedMeasurements: Boolean) =
+    suspend fun updatePlaceRating(placeId: String, rating: Int?) {
+        savedSignalPlaceRepository.updateRating(placeId, rating)
+        savedSignalPlaceRepository.getById(placeId)?.let { updated ->
+            jsonStore.updatePlace(updated)
+        }
+    }
+
+    suspend fun updatePlaceFromMeasurement(
+        placeId: String,
+        record: MeasurementRecord,
+        overwriteUserRating: Boolean = false
+    ) {
+        val (cellDbm, cellLabel) = when {
+            record.nrSsRsrpDbm != null -> record.nrSsRsrpDbm to "5G NR SS-RSRP"
+            record.lteRsrpDbm != null -> record.lteRsrpDbm to "LTE RSRP"
+            record.cellularGenericDbm != null -> record.cellularGenericDbm to "Generic Cellular"
+            else -> null to null
+        }
+        savedSignalPlaceRepository.updateFromMeasurement(
+            placeId = placeId,
+            wifiRssiDbm = record.wifiRssiDbm,
+            cellularDbm = cellDbm,
+            cellularMetricLabel = cellLabel,
+            downloadMbps = record.downloadMbps,
+            transportLabel = record.transport.label,
+            overwriteUserRating = overwriteUserRating
+        )
+        savedSignalPlaceRepository.getById(placeId)?.let { updated ->
+            jsonStore.updatePlace(updated)
+        }
+    }
+
+    suspend fun deletePlace(placeId: String, deleteAssociatedMeasurements: Boolean) {
+        savedSignalPlaceRepository.deleteById(placeId)
         jsonStore.deletePlace(placeId, deleteAssociatedMeasurements)
+    }
 
     suspend fun appendMeasurement(record: MeasurementRecord): MeasurementRecord =
         jsonStore.appendMeasurement(record)
@@ -107,8 +152,10 @@ class HanRepository(
     suspend fun deleteMeasurement(measurementId: String) =
         jsonStore.deleteMeasurement(measurementId)
 
-    suspend fun deleteAllPlaces(deleteMeasurementsToo: Boolean) =
+    suspend fun deleteAllPlaces(deleteMeasurementsToo: Boolean) {
+        savedSignalPlaceRepository.deleteAll()
         jsonStore.deleteAllPlaces(deleteMeasurementsToo)
+    }
 
     suspend fun deleteAllMeasurements() {
         jsonStore.deleteAllMeasurements()
@@ -116,6 +163,7 @@ class HanRepository(
     }
 
     suspend fun deleteAllLocalData() {
+        savedSignalPlaceRepository.deleteAll()
         jsonStore.deleteAllLocalData()
         diagnosticsRepository.deleteAllHistory()
     }
@@ -123,7 +171,7 @@ class HanRepository(
     suspend fun buildJsonExport(): String {
         val currentSettings = preferences.settingsFlow.first()
         return HanExportManager.buildJsonExport(
-            places = jsonStore.currentPlaces(),
+            places = savedSignalPlaceRepository.getAllSnapshot(),
             measurements = jsonStore.currentMeasurements(),
             settings = currentSettings
         )
@@ -134,7 +182,7 @@ class HanRepository(
 
     suspend fun buildPlaceJsonExport(placeId: String): String {
         val currentSettings = preferences.settingsFlow.first()
-        val place = jsonStore.currentPlaces().filter { it.id == placeId }
+        val place = listOfNotNull(savedSignalPlaceRepository.getById(placeId))
         val meas = jsonStore.currentMeasurements().filter { it.placeId == placeId }
         return HanExportManager.buildJsonExport(
             places = place,
@@ -151,6 +199,7 @@ class HanRepository(
     suspend fun importJson(rawJson: String, replaceExisting: Boolean): Result<ImportResultSummary> {
         val parsed = HanExportManager.parseImportJson(rawJson)
         return parsed.mapCatching { payload ->
+            savedSignalPlaceRepository.importPlaces(payload.places, replaceExisting)
             val summary = jsonStore.importData(
                 places = payload.places,
                 measurements = payload.measurements,

@@ -282,6 +282,7 @@ private fun HanAppShell(
     val comparisonReport by viewModel.comparisonReport.collectAsStateWithLifecycle()
     val placeSearchQuery by viewModel.placeSearchQuery.collectAsStateWithLifecycle()
     val selectedCategory by viewModel.selectedCategory.collectAsStateWithLifecycle()
+    val selectedRatingFilter by viewModel.selectedRatingFilter.collectAsStateWithLifecycle()
     val selectedCompareIds by viewModel.selectedCompareIds.collectAsStateWithLifecycle()
     val compareTransportFilter by viewModel.compareTransportFilter.collectAsStateWithLifecycle()
     val compareDateRange by viewModel.compareDateRange.collectAsStateWithLifecycle()
@@ -721,12 +722,14 @@ private fun HanAppShell(
                             comparisonReport = comparisonReport,
                             searchQuery = placeSearchQuery,
                             selectedCategory = selectedCategory,
+                            selectedRatingFilter = selectedRatingFilter,
                             selectedCompareIds = selectedCompareIds,
                             compareTransportFilter = compareTransportFilter,
                             compareDateRange = compareDateRange,
                             speedUnit = settings.speedUnit,
                             onSearchChange = { viewModel.updatePlaceSearch(it) },
                             onSelectCategory = { viewModel.selectCategory(it) },
+                            onSelectRatingFilter = { viewModel.selectRatingFilter(it) },
                             onToggleCompareId = { viewModel.toggleCompareSelection(it) },
                             onSelectCompareTransport = { viewModel.selectCompareTransport(it) },
                             onSelectCompareDateRange = { viewModel.selectCompareDateRange(it) },
@@ -738,6 +741,9 @@ private fun HanAppShell(
                             onEditPlace = { place ->
                                 editingPlace = place
                                 showSaveSheet = true
+                            },
+                            onUpdatePlaceRating = { place, rating ->
+                                viewModel.updatePlaceRating(place, rating)
                             },
                             onDeletePlace = { place, deleteMeas -> viewModel.deletePlace(place, deleteMeas) },
                             onRetestPlace = { place, mode -> viewModel.retestPlace(place, mode) },
@@ -1025,11 +1031,33 @@ private fun HanAppShell(
                 showSaveSheet = false
                 editingPlace = null
             },
-            onCreatePlace = { name, building, floor, category, notes, captureMode ->
-                viewModel.createPlaceAndCapture(name, building, floor, category, notes, captureMode)
+            onCreatePlace = { name, building, floor, category, notes, captureMode, lat, lon, locationLabel, signalRating ->
+                viewModel.createPlaceAndCapture(
+                    name = name,
+                    building = building,
+                    floor = floor,
+                    category = category,
+                    notes = notes,
+                    captureMode = captureMode,
+                    latitude = lat,
+                    longitude = lon,
+                    locationLabel = locationLabel,
+                    signalRating = signalRating
+                )
             },
-            onEditPlace = { existing, name, building, floor, category, notes ->
-                viewModel.editPlace(existing, name, building, floor, category, notes)
+            onEditPlace = { existing, name, building, floor, category, notes, lat, lon, locationLabel, signalRating ->
+                viewModel.editPlace(
+                    existing = existing,
+                    name = name,
+                    building = building,
+                    floor = floor,
+                    category = category,
+                    notes = notes,
+                    latitude = lat,
+                    longitude = lon,
+                    locationLabel = locationLabel,
+                    signalRating = signalRating
+                )
             }
         )
     }

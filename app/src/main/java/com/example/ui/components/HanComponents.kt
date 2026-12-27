@@ -100,6 +100,17 @@ fun qualityForegroundColor(quality: SignalQuality): Color {
 }
 
 @Composable
+fun signalRatingColor(rating: Int?): Color {
+    val semantic = HanThemeExtras.semanticColors
+    return when (rating) {
+        4, 5 -> semantic.success
+        3 -> semantic.warning
+        1, 2 -> semantic.error
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+}
+
+@Composable
 fun StatusPillBadge(
     label: String,
     quality: SignalQuality,

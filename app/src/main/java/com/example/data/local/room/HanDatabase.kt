@@ -31,9 +31,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         NetworkAlertEntity::class,
         NetworkUsageBucketEntity::class,
         NetworkUsageSessionEntity::class,
-        NetworkHealthReportEntity::class
+        NetworkHealthReportEntity::class,
+        SavedSignalPlaceEntity::class
     ],
-    version = 10,
+    version = 11,
     exportSchema = false
 )
 abstract class HanDatabase : RoomDatabase() {
@@ -60,6 +61,7 @@ abstract class HanDatabase : RoomDatabase() {
     abstract fun networkUsageBucketDao(): NetworkUsageBucketDao
     abstract fun networkUsageSessionDao(): NetworkUsageSessionDao
     abstract fun networkHealthReportDao(): NetworkHealthReportDao
+    abstract fun savedSignalPlaceDao(): SavedSignalPlaceDao
 
     companion object {
         private const val DATABASE_NAME = "han_local_diagnostics.db"
@@ -641,6 +643,43 @@ abstract class HanDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Non-destructive migration from v10 to v11:
+         * - Preserves all existing Phase 1-10 records intact.
+         * - Adds saved_signal_places table for Room-backed geographical signal places & ratings.
+         */
+        val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS saved_signal_places (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        name TEXT NOT NULL,
+                        building TEXT,
+                        floor TEXT,
+                        category TEXT NOT NULL,
+                        description TEXT,
+                        notes TEXT,
+                        latitude REAL,
+                        longitude REAL,
+                        locationLabel TEXT,
+                        signalRating INTEGER,
+                        signalQualityLabel TEXT NOT NULL,
+                        lastWifiRssiDbm INTEGER,
+                        lastCellularDbm INTEGER,
+                        lastDownloadMbps REAL,
+                        lastTransport TEXT,
+                        createdAtMillis INTEGER NOT NULL,
+                        updatedAtMillis INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_saved_signal_places_category ON saved_signal_places (category)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_saved_signal_places_signalRating ON saved_signal_places (signalRating)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_saved_signal_places_updatedAtMillis ON saved_signal_places (updatedAtMillis)")
+            }
+        }
+
         @Volatile
         private var INSTANCE: HanDatabase? = null
 
@@ -660,7 +699,8 @@ abstract class HanDatabase : RoomDatabase() {
                         MIGRATION_6_7,
                         MIGRATION_7_8,
                         MIGRATION_8_9,
-                        MIGRATION_9_10
+                        MIGRATION_9_10,
+                        MIGRATION_10_11
                     )
                     .build()
                     .also { INSTANCE = it }

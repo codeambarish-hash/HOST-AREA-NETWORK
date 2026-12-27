@@ -66,6 +66,18 @@ import com.example.data.telemetry.NetworkSnapshot
 import com.example.data.telemetry.classifyWifiRssi
 import com.example.ui.theme.HanMonoStyles
 import com.example.ui.theme.HanThemeExtras
+import android.Manifest
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.ui.text.input.KeyboardType
+import com.example.data.local.room.SavedSignalPlaceRepository
+import com.example.mapping.OptionalGpsHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -83,7 +95,11 @@ fun SaveOrEditPlaceBottomSheet(
         floor: String,
         category: PlaceCategory,
         notes: String,
-        captureMode: CaptureMode
+        captureMode: CaptureMode,
+        latitude: Double?,
+        longitude: Double?,
+        locationLabel: String,
+        signalRating: Int?
     ) -> Unit,
     onEditPlace: (
         existing: SignalPlace,
@@ -91,16 +107,86 @@ fun SaveOrEditPlaceBottomSheet(
         building: String,
         floor: String,
         category: PlaceCategory,
-        notes: String
-    ) -> Unit = { _, _, _, _, _, _ -> }
+        notes: String,
+        latitude: Double?,
+        longitude: Double?,
+        locationLabel: String,
+        signalRating: Int?
+    ) -> Unit = { _, _, _, _, _, _, _, _, _, _ -> }
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var name by rememberSaveable(editingPlace?.id) { mutableStateOf(editingPlace?.name ?: "") }
     var building by rememberSaveable(editingPlace?.id) { mutableStateOf(editingPlace?.building ?: "") }
     var floor by rememberSaveable(editingPlace?.id) { mutableStateOf(editingPlace?.floor ?: "") }
     var category by rememberSaveable(editingPlace?.id) { mutableStateOf(editingPlace?.category ?: PlaceCategory.HOME) }
     var notes by rememberSaveable(editingPlace?.id) { mutableStateOf(editingPlace?.notes ?: "") }
+    var locationLabel by rememberSaveable(editingPlace?.id) { mutableStateOf(editingPlace?.locationLabel ?: "") }
+    var latitudeInput by rememberSaveable(editingPlace?.id) {
+        mutableStateOf(editingPlace?.latitude?.let { String.format(Locale.US, "%.6f", it) } ?: "")
+    }
+    var longitudeInput by rememberSaveable(editingPlace?.id) {
+        mutableStateOf(editingPlace?.longitude?.let { String.format(Locale.US, "%.6f", it) } ?: "")
+    }
+    var signalRating by rememberSaveable(editingPlace?.id) {
+        mutableStateOf<Int?>(
+            editingPlace?.signalRating ?: SavedSignalPlaceRepository.deriveSignalRating(
+                wifiRssiDbm = snapshot.wifiRssiDbm,
+                cellularDbm = snapshot.primaryCellularDbm,
+                cellularMetricLabel = snapshot.primaryCellularMetricLabel,
+                downloadMbps = null
+            ).first
+        )
+    }
+    var gpsStatusMessage by remember { mutableStateOf<String?>(null) }
+    var isFetchingGps by remember { mutableStateOf(false) }
     var captureMode by rememberSaveable { mutableStateOf(CaptureMode.LIVE_SNAPSHOT) }
+
+    val parsedLat = remember(latitudeInput) {
+        val trimmed = latitudeInput.trim()
+        if (trimmed.isEmpty()) null else trimmed.toDoubleOrNull()?.let { SavedSignalPlaceRepository.validateLatitude(it) }
+    }
+    val parsedLon = remember(longitudeInput) {
+        val trimmed = longitudeInput.trim()
+        if (trimmed.isEmpty()) null else trimmed.toDoubleOrNull()?.let { SavedSignalPlaceRepository.validateLongitude(it) }
+    }
+    val isLatInvalid = latitudeInput.trim().isNotEmpty() && parsedLat == null
+    val isLonInvalid = longitudeInput.trim().isNotEmpty() && parsedLon == null
+
+    fun fetchCurrentGps() {
+        if (!OptionalGpsHelper.isLocationEnabled(context)) {
+            gpsStatusMessage = "Location services are turned off. Enter coordinates manually or enable GPS."
+            return
+        }
+        isFetchingGps = true
+        gpsStatusMessage = "Reading one-shot location fix..."
+        scope.launch {
+            val reading = OptionalGpsHelper.readOneShotLastKnown(context)
+            isFetchingGps = false
+            if (reading != null) {
+                latitudeInput = String.format(Locale.US, "%.6f", reading.latitude)
+                longitudeInput = String.format(Locale.US, "%.6f", reading.longitude)
+                val accText = reading.accuracyMeters?.let { " (±${it.toInt()} m)" } ?: ""
+                val approxTag = if (reading.isApproximate) " • Approximate" else ""
+                gpsStatusMessage = "GPS captured from ${reading.provider}$accText$approxTag"
+            } else {
+                gpsStatusMessage = "No recent GPS fix available on this device. Enter coordinates manually."
+            }
+        }
+    }
+
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val granted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        if (granted) {
+            fetchCurrentGps()
+        } else {
+            gpsStatusMessage = "Location permission denied. You can still enter coordinates manually."
+        }
+    }
 
     val isEdit = editingPlace != null
 
@@ -130,7 +216,7 @@ fun SaveOrEditPlaceBottomSheet(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "No GPS required. Saved privately on this device.",
+                        text = "Saved locally in Room database • Optional GPS",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -257,6 +343,225 @@ fun SaveOrEditPlaceBottomSheet(
                 }
             }
 
+            // Geographical Location (optional)
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.LocationOn,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "Geographical Location (optional)",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                if (OptionalGpsHelper.hasAnyLocationPermission(context)) {
+                                    fetchCurrentGps()
+                                } else {
+                                    locationPermissionLauncher.launch(
+                                        arrayOf(
+                                            Manifest.permission.ACCESS_FINE_LOCATION,
+                                            Manifest.permission.ACCESS_COARSE_LOCATION
+                                        )
+                                    )
+                                }
+                            },
+                            enabled = !isFetchingGps,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("btn_use_current_gps")
+                        ) {
+                            if (isFetchingGps) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Filled.MyLocation,
+                                    contentDescription = "Use current GPS coordinates",
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Use GPS", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = locationLabel,
+                        onValueChange = { if (it.length <= 120) locationLabel = it },
+                        label = { Text("Location / Address Label") },
+                        placeholder = { Text("e.g. Main Campus, North Gate") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("save_place_location_label_input")
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = latitudeInput,
+                            onValueChange = { latitudeInput = it },
+                            label = { Text("Latitude") },
+                            placeholder = { Text("-90 to 90") },
+                            singleLine = true,
+                            isError = isLatInvalid,
+                            supportingText = if (isLatInvalid) {
+                                { Text("Enter -90 to 90") }
+                            } else null,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("save_place_lat_input")
+                        )
+                        OutlinedTextField(
+                            value = longitudeInput,
+                            onValueChange = { longitudeInput = it },
+                            label = { Text("Longitude") },
+                            placeholder = { Text("-180 to 180") },
+                            singleLine = true,
+                            isError = isLonInvalid,
+                            supportingText = if (isLonInvalid) {
+                                { Text("Enter -180 to 180") }
+                            } else null,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("save_place_lon_input")
+                        )
+                    }
+
+                    gpsStatusMessage?.let { status ->
+                        Text(
+                            text = status,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("save_place_gps_status")
+                        )
+                    }
+                }
+            }
+
+            // Network Signal Quality Rating (1–5 stars)
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Signal Quality Rating",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = SavedSignalPlaceRepository.ratingToQualityLabel(signalRating),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = signalRatingColor(signalRating),
+                            modifier = Modifier.testTag("save_place_rating_label")
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        (1..5).forEach { star ->
+                            val selected = (signalRating ?: 0) >= star
+                            IconButton(
+                                onClick = {
+                                    signalRating = if (signalRating == star) null else star
+                                },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("signal_rating_star_$star")
+                            ) {
+                                Icon(
+                                    imageVector = if (selected) Icons.Filled.Star else Icons.Outlined.StarOutline,
+                                    contentDescription = "Rate signal $star out of 5 stars",
+                                    tint = if (selected) signalRatingColor(signalRating) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(30.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        AssistChip(
+                            onClick = {
+                                signalRating = SavedSignalPlaceRepository.deriveSignalRating(
+                                    wifiRssiDbm = snapshot.wifiRssiDbm,
+                                    cellularDbm = snapshot.primaryCellularDbm,
+                                    cellularMetricLabel = snapshot.primaryCellularMetricLabel,
+                                    downloadMbps = null
+                                ).first
+                            },
+                            label = { Text("Auto (live signal)") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Filled.AutoAwesome,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            modifier = Modifier.testTag("signal_rating_auto_chip")
+                        )
+                        AssistChip(
+                            onClick = { signalRating = null },
+                            label = { Text("Clear") },
+                            modifier = Modifier.testTag("signal_rating_clear_chip")
+                        )
+                    }
+                }
+            }
+
             OutlinedTextField(
                 value = notes,
                 onValueChange = { notes = it },
@@ -311,13 +616,35 @@ fun SaveOrEditPlaceBottomSheet(
                 Button(
                     onClick = {
                         if (editingPlace != null) {
-                            onEditPlace(editingPlace, name, building, floor, category, notes)
+                            onEditPlace(
+                                editingPlace,
+                                name,
+                                building,
+                                floor,
+                                category,
+                                notes,
+                                parsedLat,
+                                parsedLon,
+                                locationLabel,
+                                signalRating
+                            )
                         } else {
-                            onCreatePlace(name, building, floor, category, notes, captureMode)
+                            onCreatePlace(
+                                name,
+                                building,
+                                floor,
+                                category,
+                                notes,
+                                captureMode,
+                                parsedLat,
+                                parsedLon,
+                                locationLabel,
+                                signalRating
+                            )
                         }
                         onDismiss()
                     },
-                    enabled = name.trim().isNotEmpty(),
+                    enabled = name.trim().isNotEmpty() && !isLatInvalid && !isLonInvalid,
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.secondary,
@@ -429,6 +756,88 @@ fun PlaceDetailBottomSheet(
                     }
                     IconButton(onClick = onDismiss) {
                         Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.cd_close_sheet))
+                    }
+                }
+            }
+
+            // Stored Geographical Location & Signal Quality Rating
+            val hasGeo = !place.locationLabel.isNullOrBlank() || (place.latitude != null && place.longitude != null)
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Signal Quality Rating",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            (1..5).forEach { star ->
+                                Icon(
+                                    imageVector = if ((place.signalRating ?: 0) >= star) Icons.Filled.Star else Icons.Outlined.StarOutline,
+                                    contentDescription = null,
+                                    tint = if ((place.signalRating ?: 0) >= star) signalRatingColor(place.signalRating) else MaterialTheme.colorScheme.outline,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = place.signalQualityLabel
+                                    ?: SavedSignalPlaceRepository.ratingToQualityLabel(place.signalRating),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = signalRatingColor(place.signalRating)
+                            )
+                        }
+                    }
+
+                    if (hasGeo) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.LocationOn,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Column {
+                                place.locationLabel?.takeIf { it.isNotBlank() }?.let { label ->
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                                if (place.latitude != null && place.longitude != null) {
+                                    Text(
+                                        text = String.format(Locale.US, "%.5f, %.5f", place.latitude, place.longitude),
+                                        style = HanMonoStyles.Small,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        Text(
+                            text = "No GPS coordinates saved for this place.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }

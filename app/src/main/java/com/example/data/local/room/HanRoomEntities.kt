@@ -657,3 +657,38 @@ data class NetworkHealthReportEntity(
     val summaryText: String = "",
     val linkedDiagnosticSessionId: Long? = null
 )
+
+/**
+ * Room entity storing saved geographical signal places and their corresponding
+ * network signal quality ratings (1–5 stars + quality label).
+ * Optional coordinates are nullable so manual creation works without GPS permission.
+ */
+@Entity(
+    tableName = "saved_signal_places",
+    indices = [
+        Index(value = ["category"]),
+        Index(value = ["signalRating"]),
+        Index(value = ["updatedAtMillis"])
+    ]
+)
+data class SavedSignalPlaceEntity(
+    @PrimaryKey
+    val id: String,
+    val name: String,
+    val building: String? = null,
+    val floor: String? = null,
+    val category: String,
+    val description: String? = null,
+    val notes: String? = null,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val locationLabel: String? = null,
+    val signalRating: Int? = null,
+    val signalQualityLabel: String = "Unrated",
+    val lastWifiRssiDbm: Int? = null,
+    val lastCellularDbm: Int? = null,
+    val lastDownloadMbps: Double? = null,
+    val lastTransport: String? = null,
+    val createdAtMillis: Long,
+    val updatedAtMillis: Long
+)

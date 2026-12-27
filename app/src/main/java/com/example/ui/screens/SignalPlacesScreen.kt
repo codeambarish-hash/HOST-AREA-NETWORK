@@ -27,8 +27,12 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.PinDrop
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -75,8 +79,11 @@ import com.example.ui.components.formatSpeedValue
 import com.example.ui.components.formatSpeedWithUnit
 import com.example.ui.components.formatTimestamp
 import com.example.ui.components.qualityForegroundColor
+import com.example.data.local.room.SavedSignalPlaceRepository
+import com.example.ui.components.signalRatingColor
 import com.example.ui.theme.HanMonoStyles
 import com.example.ui.viewmodel.DateRangeFilter
+import com.example.ui.viewmodel.SignalRatingFilter
 import java.util.Locale
 
 @Composable
@@ -86,18 +93,21 @@ fun SignalPlacesScreen(
     comparisonReport: LocationComparisonReport?,
     searchQuery: String,
     selectedCategory: PlaceCategory?,
+    selectedRatingFilter: SignalRatingFilter = SignalRatingFilter.ALL,
     selectedCompareIds: Set<String>,
     compareTransportFilter: NetworkTransport?,
     compareDateRange: DateRangeFilter,
     speedUnit: SpeedUnit,
     onSearchChange: (String) -> Unit,
     onSelectCategory: (PlaceCategory?) -> Unit,
+    onSelectRatingFilter: (SignalRatingFilter) -> Unit = {},
     onToggleCompareId: (String) -> Unit,
     onSelectCompareTransport: (NetworkTransport?) -> Unit,
     onSelectCompareDateRange: (DateRangeFilter) -> Unit,
     onOpenSaveSheet: () -> Unit,
     onInspectPlace: (PlaceAggregates) -> Unit,
     onEditPlace: (SignalPlace) -> Unit,
+    onUpdatePlaceRating: (SignalPlace, Int?) -> Unit = { _, _ -> },
     onDeletePlace: (SignalPlace, Boolean) -> Unit,
     onRetestPlace: (SignalPlace, CaptureMode) -> Unit,
     onOpenFloorPlan: () -> Unit = {},
@@ -200,6 +210,48 @@ fun SignalPlacesScreen(
                             onClick = { onSelectCategory(cat) },
                             label = { Text(cat.label) },
                             modifier = Modifier.testTag("places_cat_${cat.name.lowercase()}")
+                        )
+                    }
+                }
+            }
+
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
+                        modifier = Modifier.testTag("places_room_db_badge")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Storage,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "Room DB",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
+                    }
+                    SignalRatingFilter.entries.forEach { filter ->
+                        FilterChip(
+                            selected = selectedRatingFilter == filter,
+                            onClick = { onSelectRatingFilter(filter) },
+                            label = { Text(filter.label) },
+                            modifier = Modifier.testTag("places_rating_${filter.name.lowercase()}")
                         )
                     }
                 }
@@ -328,6 +380,7 @@ fun SignalPlacesScreen(
                         onToggleCompare = { onToggleCompareId(agg.place.id) },
                         onViewDetails = { onInspectPlace(agg) },
                         onEdit = { onEditPlace(agg.place) },
+                        onUpdateRating = { rating -> onUpdatePlaceRating(agg.place, rating) },
                         onDeleteRequest = {
                             deleteWithMeasurements = true
                             pendingDeleteAgg = agg
@@ -623,6 +676,7 @@ private fun SignalPlaceCard(
     onToggleCompare: () -> Unit,
     onViewDetails: () -> Unit,
     onEdit: () -> Unit,
+    onUpdateRating: (Int?) -> Unit,
     onDeleteRequest: () -> Unit,
     onRetest: () -> Unit
 ) {
@@ -675,6 +729,92 @@ private fun SignalPlaceCard(
                 quality = wifiQuality,
                 showIcon = false
             )
+        }
+
+        // Geographical Location line (when saved)
+        val hasGeo = !place.locationLabel.isNullOrBlank() || (place.latitude != null && place.longitude != null)
+        if (hasGeo) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.LocationOn,
+                    contentDescription = "Geographical location",
+                    tint = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.size(16.dp)
+                )
+                val geoText = buildString {
+                    place.locationLabel?.takeIf { it.isNotBlank() }?.let { append(it) }
+                    if (place.latitude != null && place.longitude != null) {
+                        if (isNotEmpty()) append(" • ")
+                        append(String.format(Locale.US, "%.5f, %.5f", place.latitude, place.longitude))
+                    }
+                }
+                Text(
+                    text = geoText,
+                    style = HanMonoStyles.Small,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+            }
+        }
+
+        // Signal Quality Rating row (interactive 1–5 stars saved in Room)
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("place_rating_badge_${place.id}")
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Signal Quality Rating",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = place.signalQualityLabel
+                            ?: SavedSignalPlaceRepository.ratingToQualityLabel(place.signalRating),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = signalRatingColor(place.signalRating)
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    (1..5).forEach { star ->
+                        val active = (place.signalRating ?: 0) >= star
+                        IconButton(
+                            onClick = { onUpdateRating(if (place.signalRating == star) null else star) },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("place_${place.id}_star_$star")
+                        ) {
+                            Icon(
+                                imageVector = if (active) Icons.Filled.Star else Icons.Outlined.StarOutline,
+                                contentDescription = "Set ${place.name} rating to $star stars",
+                                tint = if (active) signalRatingColor(place.signalRating) else MaterialTheme.colorScheme.outline,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         Row(

@@ -26,6 +26,7 @@ import com.example.data.local.room.HanDiagnosticsRepository
 import com.example.data.local.room.LatencyDiagnosticEntity
 import com.example.data.local.room.NetworkEventEntity
 import com.example.data.local.room.NetworkMonitoringSessionEntity
+import com.example.data.local.room.SavedSignalPlaceRepository
 import com.example.data.local.room.SignalDiagnosticEntity
 import com.example.data.local.room.SignalMeasurementEntity
 import com.example.data.local.room.SpeedTestEntity
@@ -211,6 +212,22 @@ enum class HistorySortOption(val label: String) {
     STRONGEST_CELLULAR("Cellular")
 }
 
+enum class SignalRatingFilter(val label: String) {
+    ALL("All Ratings"),
+    GOOD_PLUS("4–5★"),
+    FAIR_PLUS("3★+"),
+    WEAK_ONLY("1–2★"),
+    UNRATED("Unrated");
+
+    fun matches(rating: Int?): Boolean = when (this) {
+        ALL -> true
+        GOOD_PLUS -> rating != null && rating >= 4
+        FAIR_PLUS -> rating != null && rating >= 3
+        WEAK_ONLY -> rating != null && rating <= 2
+        UNRATED -> rating == null
+    }
+}
+
 class HanViewModel(application: Application) : AndroidViewModel(application) {
 
     private val hanDatabase = HanDatabase.getInstance(application)
@@ -218,6 +235,7 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = HanRepository(
         jsonStore = HanJsonStore(File(application.filesDir, "han-data")),
+        savedSignalPlaceRepository = SavedSignalPlaceRepository(hanDatabase.savedSignalPlaceDao()),
         diagnosticsRepository = HanDiagnosticsRepository(
             diagnosticDao = hanDatabase.signalDiagnosticDao(),
             speedTestDao = hanDatabase.speedTestDao(),
@@ -392,25 +410,31 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
     private val _selectedCategory = MutableStateFlow<PlaceCategory?>(null)
     val selectedCategory: StateFlow<PlaceCategory?> = _selectedCategory.asStateFlow()
 
+    private val _selectedRatingFilter = MutableStateFlow(SignalRatingFilter.ALL)
+    val selectedRatingFilter: StateFlow<SignalRatingFilter> = _selectedRatingFilter.asStateFlow()
+
     private val _selectedCompareIds = MutableStateFlow<Set<String>>(emptySet())
     val selectedCompareIds: StateFlow<Set<String>> = _selectedCompareIds.asStateFlow()
 
     val filteredPlaceAggregates: StateFlow<List<PlaceAggregates>> = combine(
         placeAggregates,
         placeSearchQuery,
-        selectedCategory
-    ) { aggregates, query, category ->
+        selectedCategory,
+        selectedRatingFilter
+    ) { aggregates, query, category, ratingFilter ->
         val q = query.trim().lowercase()
         aggregates.filter { agg ->
             val p = agg.place
             val matchesCat = category == null || p.category == category
+            val matchesRating = ratingFilter.matches(p.signalRating)
             val matchesQuery = q.isEmpty() ||
                 p.name.lowercase().contains(q) ||
                 (p.building?.lowercase()?.contains(q) == true) ||
                 (p.floor?.lowercase()?.contains(q) == true) ||
+                (p.locationLabel?.lowercase()?.contains(q) == true) ||
                 (p.notes?.lowercase()?.contains(q) == true) ||
                 (agg.latestMeasurement?.wifiSsid?.lowercase()?.contains(q) == true)
-            matchesCat && matchesQuery
+            matchesCat && matchesRating && matchesQuery
         }
     }.stateIn(
         scope = viewModelScope,
@@ -1892,6 +1916,9 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
                         capturedAtMillis = now
                     )
                     repository.appendMeasurement(record)
+                    if (targetPlace != null) {
+                        runCatching { repository.updatePlaceFromMeasurement(targetPlace.id, record) }
+                    }
                     runCatching { HanWidgetUpdater.updateAllWidgets(getApplication(), overrideStatusMessage = "Test completed") }
                     if (targetPlace != null) {
                         feedbackManager.showSuccess("Result saved")
@@ -1987,6 +2014,9 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
                 liveSnapshot = currentLive
             )
             repository.appendMeasurement(record)
+            if (targetPlace != null) {
+                runCatching { repository.updatePlaceFromMeasurement(targetPlace.id, record) }
+            }
             runCatching {
                 repository.insertRoomDiagnostic(
                     HanDiagnosticsRepository.createDiagnosticEntity(
@@ -2006,7 +2036,11 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
         floor: String,
         category: PlaceCategory,
         notes: String,
-        captureMode: CaptureMode
+        captureMode: CaptureMode,
+        latitude: Double? = null,
+        longitude: Double? = null,
+        locationLabel: String = "",
+        signalRating: Int? = null
     ) {
         val cleanName = name.trim()
         if (cleanName.isEmpty()) return
@@ -2017,12 +2051,16 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
                     building = building.trim().takeIf { it.isNotEmpty() },
                     floor = floor.trim().takeIf { it.isNotEmpty() },
                     category = category,
-                    notes = notes.trim().takeIf { it.isNotEmpty() }
+                    notes = notes.trim().takeIf { it.isNotEmpty() },
+                    latitude = latitude,
+                    longitude = longitude,
+                    locationLabel = locationLabel.trim().takeIf { it.isNotEmpty() },
+                    signalRating = signalRating
                 )
             )
             when (captureMode) {
                 CaptureMode.COMPLETE_TEST, CaptureMode.INTERNET_ONLY -> {
-                    feedbackManager.showSuccess("Place saved")
+                    feedbackManager.showSuccess("Place saved to Room")
                     startSpeedTest(targetPlace = savedPlace, captureMode = captureMode)
                 }
                 CaptureMode.LIVE_SNAPSHOT, CaptureMode.WIFI_ONLY, CaptureMode.CELLULAR_ONLY -> {
@@ -2034,6 +2072,7 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
                         snapshot = snap
                     )
                     repository.appendMeasurement(record)
+                    runCatching { repository.updatePlaceFromMeasurement(savedPlace.id, record) }
                     runCatching {
                         repository.insertRoomDiagnostic(
                             HanDiagnosticsRepository.createDiagnosticEntity(
@@ -2042,7 +2081,7 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
                             )
                         )
                     }
-                    feedbackManager.showSuccess("Place saved")
+                    feedbackManager.showSuccess("Place saved to Room")
                 }
             }
         }
@@ -2054,7 +2093,11 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
         building: String,
         floor: String,
         category: PlaceCategory,
-        notes: String
+        notes: String,
+        latitude: Double? = existing.latitude,
+        longitude: Double? = existing.longitude,
+        locationLabel: String = existing.locationLabel.orEmpty(),
+        signalRating: Int? = existing.signalRating
     ) {
         val cleanName = name.trim()
         if (cleanName.isEmpty()) return
@@ -2065,11 +2108,29 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
                     building = building.trim().takeIf { it.isNotEmpty() },
                     floor = floor.trim().takeIf { it.isNotEmpty() },
                     category = category,
-                    notes = notes.trim().takeIf { it.isNotEmpty() }
+                    notes = notes.trim().takeIf { it.isNotEmpty() },
+                    latitude = latitude,
+                    longitude = longitude,
+                    locationLabel = locationLabel.trim().takeIf { it.isNotEmpty() },
+                    signalRating = signalRating
                 )
             )
             feedbackManager.showSuccess("Place updated")
         }
+    }
+
+    fun updatePlaceRating(place: SignalPlace, rating: Int?) {
+        viewModelScope.launch {
+            repository.updatePlaceRating(place.id, rating)
+            val label = SavedSignalPlaceRepository.ratingToQualityLabel(rating)
+            feedbackManager.showSuccess(
+                if (rating != null) "Rated $rating/5 ($label)" else "Rating cleared"
+            )
+        }
+    }
+
+    fun selectRatingFilter(filter: SignalRatingFilter) {
+        _selectedRatingFilter.value = filter
     }
 
     fun retestPlace(place: SignalPlace, captureMode: CaptureMode) {
@@ -2087,6 +2148,7 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
                         snapshot = snap
                     )
                     repository.appendMeasurement(record)
+                    runCatching { repository.updatePlaceFromMeasurement(place.id, record) }
                     runCatching {
                         repository.insertRoomDiagnostic(
                             HanDiagnosticsRepository.createDiagnosticEntity(

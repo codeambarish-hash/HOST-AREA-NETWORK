@@ -94,6 +94,9 @@ data class SignalPlace(
     val notes: String? = null,
     val latitude: Double? = null,
     val longitude: Double? = null,
+    val locationLabel: String? = null,
+    val signalRating: Int? = null,
+    val signalQualityLabel: String? = null,
     val createdAtMillis: Long = System.currentTimeMillis(),
     val updatedAtMillis: Long = System.currentTimeMillis(),
     val schemaVersion: Int = HAN_SCHEMA_VERSION

@@ -580,3 +580,70 @@ interface NetworkHealthReportDao {
     @Query("DELETE FROM network_health_reports")
     suspend fun deleteAll()
 }
+
+@Dao
+interface SavedSignalPlaceDao {
+    @Query("SELECT * FROM saved_signal_places ORDER BY updatedAtMillis DESC, name ASC")
+    fun observeAll(): Flow<List<SavedSignalPlaceEntity>>
+
+    @Query("SELECT * FROM saved_signal_places WHERE category = :category ORDER BY updatedAtMillis DESC, name ASC")
+    fun observeByCategory(category: String): Flow<List<SavedSignalPlaceEntity>>
+
+    @Query("SELECT * FROM saved_signal_places WHERE signalRating >= :minRating ORDER BY signalRating DESC, updatedAtMillis DESC")
+    fun observeByMinRating(minRating: Int): Flow<List<SavedSignalPlaceEntity>>
+
+    @Query("SELECT * FROM saved_signal_places WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): SavedSignalPlaceEntity?
+
+    @Query("SELECT * FROM saved_signal_places ORDER BY updatedAtMillis DESC, name ASC")
+    suspend fun getAllSnapshot(): List<SavedSignalPlaceEntity>
+
+    @Query("SELECT COUNT(*) FROM saved_signal_places")
+    suspend fun count(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(place: SavedSignalPlaceEntity)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertAllIgnore(places: List<SavedSignalPlaceEntity>)
+
+    @Update
+    suspend fun update(place: SavedSignalPlaceEntity)
+
+    @Query(
+        "UPDATE saved_signal_places " +
+            "SET signalRating = :signalRating, signalQualityLabel = :signalQualityLabel, updatedAtMillis = :updatedAtMillis " +
+            "WHERE id = :id"
+    )
+    suspend fun updateRating(
+        id: String,
+        signalRating: Int?,
+        signalQualityLabel: String,
+        updatedAtMillis: Long
+    )
+
+    @Query(
+        "UPDATE saved_signal_places " +
+            "SET signalRating = :signalRating, signalQualityLabel = :signalQualityLabel, " +
+            "lastWifiRssiDbm = :wifiRssiDbm, lastCellularDbm = :cellularDbm, " +
+            "lastDownloadMbps = :downloadMbps, lastTransport = :transport, " +
+            "updatedAtMillis = :updatedAtMillis " +
+            "WHERE id = :id"
+    )
+    suspend fun updateSignalSnapshot(
+        id: String,
+        signalRating: Int?,
+        signalQualityLabel: String,
+        wifiRssiDbm: Int?,
+        cellularDbm: Int?,
+        downloadMbps: Double?,
+        transport: String?,
+        updatedAtMillis: Long
+    )
+
+    @Query("DELETE FROM saved_signal_places WHERE id = :id")
+    suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM saved_signal_places")
+    suspend fun deleteAll()
+}

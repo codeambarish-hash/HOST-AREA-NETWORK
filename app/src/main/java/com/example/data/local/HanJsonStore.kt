@@ -384,6 +384,9 @@ object HanJsonCodec {
         putNullable("notes", place.notes)
         putNullable("latitude", place.latitude)
         putNullable("longitude", place.longitude)
+        putNullable("locationLabel", place.locationLabel)
+        putNullable("signalRating", place.signalRating)
+        putNullable("signalQualityLabel", place.signalQualityLabel)
         put("createdAtMillis", place.createdAtMillis)
         put("updatedAtMillis", place.updatedAtMillis)
         put("schemaVersion", place.schemaVersion)
@@ -394,6 +397,9 @@ object HanJsonCodec {
         if (name.isEmpty()) return null
         val id = obj.optString("id", "").trim().ifEmpty { java.util.UUID.randomUUID().toString() }
         val now = System.currentTimeMillis()
+        val rawRating = if (obj.has("signalRating") && !obj.isNull("signalRating")) {
+            obj.optInt("signalRating", -1).takeIf { it in 1..5 }
+        } else null
         return SignalPlace(
             id = id,
             name = name.take(80),
@@ -404,6 +410,9 @@ object HanJsonCodec {
             notes = obj.optNullableString("notes"),
             latitude = obj.optNullableDouble("latitude"),
             longitude = obj.optNullableDouble("longitude"),
+            locationLabel = obj.optNullableString("locationLabel"),
+            signalRating = rawRating,
+            signalQualityLabel = obj.optNullableString("signalQualityLabel"),
             createdAtMillis = obj.optLong("createdAtMillis", now),
             updatedAtMillis = obj.optLong("updatedAtMillis", now),
             schemaVersion = obj.optInt("schemaVersion", HAN_SCHEMA_VERSION)
