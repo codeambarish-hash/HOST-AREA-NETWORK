@@ -65,8 +65,11 @@ import com.example.alerts.Phase7AlertsUiState
 import com.example.alerts.QuietHoursEvaluator
 import com.example.alerts.WidgetDisplayPreferences
 import com.example.permissions.HanPermissionStatus
+import com.example.ui.components.CompactDetailRow
 import com.example.ui.components.CompactPermissionBanner
 import com.example.ui.components.EmptyAlertsCard
+import com.example.ui.components.ExpandableInfoCard
+import com.example.ui.components.ExpandableRow
 import com.example.ui.components.FeedbackType
 import com.example.ui.components.HanCard
 import com.example.ui.components.HanCompanyFooter
@@ -198,11 +201,14 @@ fun SmartAlertsScreen(
                                 }
 
                                 uiState.lastBackgroundCheckMillis?.takeIf { it > 0L }?.let { ts ->
-                                    Text(
-                                        text = "Last check: ${formatShortTime(ts)}",
-                                        style = HanMonoStyles.Small,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                                    ExpandableRow(
+                                        title = "Details",
+                                        valueText = formatShortTime(ts),
+                                        testTag = "alerts_overview_details"
+                                    ) {
+                                        CompactDetailRow("Last check", formatShortTime(ts))
+                                        CompactDetailRow("Sensitivity", rules.sensitivity.label)
+                                    }
                                 }
 
                                 Row(
@@ -277,8 +283,8 @@ fun SmartAlertsScreen(
                         if (uiState.activeAlerts.isEmpty()) {
                             item {
                                 EmptyAlertsCard(
-                                    title = "No ongoing network alerts",
-                                    subtitle = "HAN evaluates real connectivity, signal, DNS, latency, and drop history locally without fabricated alarms."
+                                    title = "No active alerts",
+                                    subtitle = ""
                                 )
                             }
                         } else {
@@ -361,8 +367,8 @@ fun SmartAlertsScreen(
                         if (filtered.isEmpty()) {
                             item {
                                 EmptyAlertsCard(
-                                    title = "No matching alerts recorded",
-                                    subtitle = "Detected network problems, recoveries, and quiet-hours suppressed events will appear here."
+                                    title = "No matching alerts",
+                                    subtitle = ""
                                 )
                             }
                         } else {
@@ -379,10 +385,14 @@ fun SmartAlertsScreen(
                     2 -> {
                         // Alert Rules, Quiet Hours & Background Monitoring Settings
                         item {
-                            HanCard(modifier = Modifier.testTag("alerts_rules_master_card")) {
+                            ExpandableInfoCard(
+                                title = "Alert Rules",
+                                valueText = if (rules.alertsMasterEnabled) rules.sensitivity.label else "Off",
+                                headerTestTag = "alerts_rules_master_card"
+                            ) {
                                 SettingSwitchRow(
                                     title = "Smart Alerts Enabled",
-                                    subtitle = "Master switch for all local network alerts",
+                                    subtitle = "",
                                     checked = rules.alertsMasterEnabled,
                                     testTag = "alerts_master_switch",
                                     onCheckedChange = { enabled -> onUpdateRules { it.copy(alertsMasterEnabled = enabled) } }
@@ -399,11 +409,9 @@ fun SmartAlertsScreen(
                                         )
                                     }
                                 }
-                                Text(
-                                    text = "Weak Wi-Fi ≤ ${rules.sensitivity.weakWifiThresholdDbm} dBm • High latency ≥ ${rules.sensitivity.highLatencyMs.toInt()} ms • Drops ≥ ${rules.sensitivity.dropCountThreshold}",
-                                    style = HanMonoStyles.Small,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                CompactDetailRow("Weak Wi-Fi", "≤ ${rules.sensitivity.weakWifiThresholdDbm} dBm")
+                                CompactDetailRow("High Latency", "≥ ${rules.sensitivity.highLatencyMs.toInt()} ms")
+                                CompactDetailRow("Drops", "≥ ${rules.sensitivity.dropCountThreshold}")
                                 HorizontalDivider()
                                 Text("Minimum Issue Duration", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
                                 Row(
@@ -438,8 +446,11 @@ fun SmartAlertsScreen(
 
                         // Categories & Network Types
                         item {
-                            HanCard(modifier = Modifier.testTag("alerts_categories_card")) {
-                                Text("Alert Categories", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
+                            ExpandableInfoCard(
+                                title = "Alert Categories",
+                                valueText = "${rules.enabledCategories.size} on",
+                                headerTestTag = "alerts_categories_card"
+                            ) {
                                 AlertCategory.entries.forEach { cat ->
                                     val enabled = cat in rules.enabledCategories
                                     SettingSwitchRow(
@@ -482,8 +493,11 @@ fun SmartAlertsScreen(
 
                         // Notification Delivery & Quiet Hours
                         item {
-                            HanCard(modifier = Modifier.testTag("alerts_quiet_hours_card")) {
-                                Text("Delivery & Quiet Hours", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
+                            ExpandableInfoCard(
+                                title = "Delivery & Quiet Hours",
+                                valueText = if (rules.quietHoursEnabled) "Quiet On" else "Standard",
+                                headerTestTag = "alerts_quiet_hours_card"
+                            ) {
                                 SettingSwitchRow(
                                     title = "Sound",
                                     subtitle = "Play alert tone for new issues",
@@ -555,14 +569,12 @@ fun SmartAlertsScreen(
 
                         // Background Monitoring Settings
                         item {
-                            HanCard(modifier = Modifier.testTag("alerts_bg_monitoring_card")) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Icon(Icons.Filled.BatterySaver, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
-                                    Text("Background Monitoring", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
-                                }
+                            ExpandableInfoCard(
+                                title = "Background Monitoring",
+                                valueText = if (rules.backgroundMonitoringEnabled) "${rules.backgroundCheckIntervalMinutes}m" else "Off",
+                                leadingIcon = Icons.Filled.BatterySaver,
+                                headerTestTag = "alerts_bg_monitoring_card"
+                            ) {
                                 SettingSwitchRow(
                                     title = "Monitor in Background",
                                     subtitle = "Run scheduled alert checks when HAN is closed (restored after reboot if enabled)",
@@ -588,11 +600,6 @@ fun SmartAlertsScreen(
                                         )
                                     }
                                 }
-                                Text(
-                                    text = "Android battery optimization and manufacturer policies may delay background execution.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
                             }
                         }
                     }
@@ -600,23 +607,15 @@ fun SmartAlertsScreen(
                     3 -> {
                         // Widget Configuration & Preview Tab
                         item {
-                            HanCard(modifier = Modifier.testTag("alerts_widget_config_card")) {
+                            ExpandableInfoCard(
+                                title = "Widget Preferences",
+                                valueText = "Configure",
+                                headerTestTag = "alerts_widget_config_card"
+                            ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                    horizontalArrangement = Arrangement.End
                                 ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            "Widget Display Preferences",
-                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
-                                        )
-                                        Text(
-                                            "Android widgets refresh via WorkManager or taps (not 1-second polling) to save battery.",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
                                     OutlinedButton(
                                         onClick = onRefreshWidgetsNow,
                                         shape = RoundedCornerShape(10.dp),
@@ -713,10 +712,12 @@ private fun SettingSwitchRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f)
+        )
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,

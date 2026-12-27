@@ -80,6 +80,9 @@ import com.example.ui.components.formatSpeedWithUnit
 import com.example.ui.components.formatTimestamp
 import com.example.ui.components.qualityForegroundColor
 import com.example.data.local.room.SavedSignalPlaceRepository
+import com.example.ui.components.CompactDetailRow
+import com.example.ui.components.ExpandableRow
+import com.example.ui.components.InlineStatusIndicator
 import com.example.ui.components.signalRatingColor
 import com.example.ui.theme.HanMonoStyles
 import com.example.ui.viewmodel.DateRangeFilter
@@ -346,11 +349,6 @@ fun SignalPlacesScreen(
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
-                            Text(
-                                text = "Save a manually named place (such as Room 202, Library, or Bedroom) after taking a measurement. Retesting appends new readings without overwriting earlier history.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
                             Spacer(modifier = Modifier.height(4.dp))
                             Button(
                                 onClick = onOpenSaveSheet,
@@ -446,14 +444,9 @@ private fun LocationComparisonPanel(
         modifier = Modifier.testTag("location_comparison_panel")
     ) {
         Text(
-            text = "Compatibility-Aware Comparison (${report.comparedPlaces.size} places)",
+            text = "Compare (${report.comparedPlaces.size})",
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurface
-        )
-        Text(
-            text = "Comparing ${report.comparedPlaces.joinToString(", ") { it.place.name }}. Each metric is evaluated separately using compatible transports and radio types.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
         // Comparison filters: Transport & Date Range
@@ -686,11 +679,16 @@ private fun SignalPlaceCard(
         classifyRsrpDbm(agg.latestCellularPrimaryDbm)
     } else SignalQuality.UNAVAILABLE
 
+    val primarySignal = agg.latestWifiRssiDbm?.let { "$it dBm" }
+        ?: agg.latestCellularPrimaryDbm?.let { "$it dBm" }
+        ?: agg.latestDownloadMbps?.let { formatSpeedWithUnit(it, speedUnit) }
+        ?: "—"
+
     HanCard(modifier = Modifier.testTag("place_card_${place.id}")) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Top
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -703,203 +701,208 @@ private fun SignalPlaceCard(
                         modifier = Modifier.testTag("compare_checkbox_${place.id}")
                     )
                 }
-                Column {
-                    Text(
-                        text = place.name,
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurface
+                Text(
+                    text = place.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            InlineStatusIndicator(
+                label = if (wifiQuality != SignalQuality.UNAVAILABLE) wifiQuality.label else "Saved",
+                dotColor = qualityForegroundColor(wifiQuality)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = primarySignal,
+                style = HanMonoStyles.Small,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+
+        ExpandableRow(
+            title = "Details",
+            valueText = "${agg.measurements.size} test(s)",
+            valueColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            testTag = "place_expand_${place.id}"
+        ) {
+            CompactDetailRow(label = "Category", value = place.category.label)
+            place.building?.let { CompactDetailRow(label = "Building", value = it) }
+            place.floor?.let { CompactDetailRow(label = "Floor", value = it) }
+            agg.latestMeasurement?.let {
+                CompactDetailRow(label = "Updated", value = formatTimestamp(it.capturedAtMillis))
+            }
+
+            // Geographical Location line (when saved)
+            val hasGeo = !place.locationLabel.isNullOrBlank() || (place.latitude != null && place.longitude != null)
+            if (hasGeo) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.LocationOn,
+                        contentDescription = "Geographical location",
+                        tint = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.size(16.dp)
                     )
-                    val meta = buildString {
-                        append(place.category.label)
-                        place.building?.let { append(" • $it") }
-                        place.floor?.let { append(" • Floor $it") }
-                        append(" • ${agg.measurements.size} test(s)")
-                        agg.latestMeasurement?.let { append(" • ${formatTimestamp(it.capturedAtMillis)}") }
+                    val geoText = buildString {
+                        place.locationLabel?.takeIf { it.isNotBlank() }?.let { append(it) }
+                        if (place.latitude != null && place.longitude != null) {
+                            if (isNotEmpty()) append(" • ")
+                            append(String.format(Locale.US, "%.5f, %.5f", place.latitude, place.longitude))
+                        }
                     }
                     Text(
-                        text = meta,
+                        text = geoText,
+                        style = HanMonoStyles.Small,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                }
+            }
+
+            // Signal Quality Rating row (interactive 1–5 stars saved in Room)
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("place_rating_badge_${place.id}")
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Signal Quality Rating",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = place.signalQualityLabel
+                                ?: SavedSignalPlaceRepository.ratingToQualityLabel(place.signalRating),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = signalRatingColor(place.signalRating)
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        (1..5).forEach { star ->
+                            val active = (place.signalRating ?: 0) >= star
+                            IconButton(
+                                onClick = { onUpdateRating(if (place.signalRating == star) null else star) },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("place_${place.id}_star_$star")
+                            ) {
+                                Icon(
+                                    imageVector = if (active) Icons.Filled.Star else Icons.Outlined.StarOutline,
+                                    contentDescription = "Set ${place.name} rating to $star stars",
+                                    tint = if (active) signalRatingColor(place.signalRating) else MaterialTheme.colorScheme.outline,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                HanMetricTile(modifier = Modifier.weight(1f)) {
+                    Text("Wi-Fi & Speed", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        text = agg.latestWifiRssiDbm?.let { "$it dBm" } ?: "Unavailable",
+                        style = HanMonoStyles.Medium,
+                        color = qualityForegroundColor(wifiQuality)
+                    )
+                    Text(
+                        text = if (agg.latestDownloadMbps != null) {
+                            val upStr = agg.latestUploadMbps?.let { formatSpeedValue(it, speedUnit) } ?: "—"
+                            "${formatSpeedValue(agg.latestDownloadMbps, speedUnit)} / $upStr ${speedUnit.label}"
+                        } else "Not tested",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                HanMetricTile(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = agg.latestCellularType?.let { "Mobile ($it)" } ?: "Mobile & Ping",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = agg.latestCellularPrimaryDbm?.let { "$it dBm" } ?: "Unavailable",
+                        style = HanMonoStyles.Medium,
+                        color = qualityForegroundColor(cellQuality)
+                    )
+                    Text(
+                        text = agg.latestPingMs?.let { "${String.format(Locale.US, "%.1f", it)} ms" } ?: "—",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
-            Spacer(modifier = Modifier.width(8.dp))
-            StatusPillBadge(
-                label = if (wifiQuality != SignalQuality.UNAVAILABLE) "Wi-Fi ${wifiQuality.label}" else "Saved",
-                quality = wifiQuality,
-                showIcon = false
-            )
-        }
 
-        // Geographical Location line (when saved)
-        val hasGeo = !place.locationLabel.isNullOrBlank() || (place.latitude != null && place.longitude != null)
-        if (hasGeo) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
             Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = Icons.Filled.LocationOn,
-                    contentDescription = "Geographical location",
-                    tint = MaterialTheme.colorScheme.secondary,
-                    modifier = Modifier.size(16.dp)
-                )
-                val geoText = buildString {
-                    place.locationLabel?.takeIf { it.isNotBlank() }?.let { append(it) }
-                    if (place.latitude != null && place.longitude != null) {
-                        if (isNotEmpty()) append(" • ")
-                        append(String.format(Locale.US, "%.5f, %.5f", place.latitude, place.longitude))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(
+                        onClick = onViewDetails,
+                        modifier = Modifier.testTag("place_details_btn_${place.id}")
+                    ) {
+                        Text(stringResource(R.string.action_view_details), color = MaterialTheme.colorScheme.secondary)
+                    }
+                    TextButton(
+                        onClick = onRetest,
+                        modifier = Modifier.testTag("place_retest_btn_${place.id}")
+                    ) {
+                        Text("Retest", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                Text(
-                    text = geoText,
-                    style = HanMonoStyles.Small,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1
-                )
-            }
-        }
-
-        // Signal Quality Rating row (interactive 1–5 stars saved in Room)
-        Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("place_rating_badge_${place.id}")
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Signal Quality Rating",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = place.signalQualityLabel
-                            ?: SavedSignalPlaceRepository.ratingToQualityLabel(place.signalRating),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = signalRatingColor(place.signalRating)
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    (1..5).forEach { star ->
-                        val active = (place.signalRating ?: 0) >= star
-                        IconButton(
-                            onClick = { onUpdateRating(if (place.signalRating == star) null else star) },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("place_${place.id}_star_$star")
-                        ) {
-                            Icon(
-                                imageVector = if (active) Icons.Filled.Star else Icons.Outlined.StarOutline,
-                                contentDescription = "Set ${place.name} rating to $star stars",
-                                tint = if (active) signalRatingColor(place.signalRating) else MaterialTheme.colorScheme.outline,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = onEdit,
+                        modifier = Modifier.testTag("place_edit_btn_${place.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Edit,
+                            contentDescription = "Edit ${place.name}",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
-                }
-            }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            HanMetricTile(modifier = Modifier.weight(1f)) {
-                Text("Latest Wi-Fi & Speed", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(
-                    text = agg.latestWifiRssiDbm?.let { "$it dBm" } ?: "Wi-Fi Unavailable",
-                    style = HanMonoStyles.Medium,
-                    color = qualityForegroundColor(wifiQuality)
-                )
-                Text(
-                    text = if (agg.latestDownloadMbps != null) {
-                        val upStr = agg.latestUploadMbps?.let { formatSpeedValue(it, speedUnit) } ?: "—"
-                        "${formatSpeedValue(agg.latestDownloadMbps, speedUnit)} / $upStr ${speedUnit.label}"
-                    } else "Speed not tested",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            HanMetricTile(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = agg.latestCellularType?.let { "Mobile ($it)" } ?: "Mobile & Ping",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    text = agg.latestCellularPrimaryDbm?.let { "$it dBm" } ?: "Unavailable",
-                    style = HanMonoStyles.Medium,
-                    color = qualityForegroundColor(cellQuality)
-                )
-                Text(
-                    text = agg.latestPingMs?.let { "Ping ${String.format(Locale.US, "%.1f", it)} ms" } ?: "Ping unavailable",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(
-                    onClick = onViewDetails,
-                    modifier = Modifier.testTag("place_details_btn_${place.id}")
-                ) {
-                    Text(stringResource(R.string.action_view_details), color = MaterialTheme.colorScheme.secondary)
-                }
-                TextButton(
-                    onClick = onRetest,
-                    modifier = Modifier.testTag("place_retest_btn_${place.id}")
-                ) {
-                    Text("Retest", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(
-                    onClick = onEdit,
-                    modifier = Modifier.testTag("place_edit_btn_${place.id}")
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Edit,
-                        contentDescription = "Edit ${place.name}",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-                IconButton(
-                    onClick = onDeleteRequest,
-                    modifier = Modifier.testTag("place_delete_btn_${place.id}")
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Delete,
-                        contentDescription = "Delete ${place.name}",
-                        tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(18.dp)
-                    )
+                    IconButton(
+                        onClick = onDeleteRequest,
+                        modifier = Modifier.testTag("place_delete_btn_${place.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Delete,
+                            contentDescription = "Delete ${place.name}",
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
         }

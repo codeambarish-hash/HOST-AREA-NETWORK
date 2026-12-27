@@ -67,6 +67,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.ui.components.CompactDetailRow
+import com.example.ui.components.ExpandableInfoCard
 import com.example.ui.components.FeedbackType
 import com.example.ui.components.HanCard
 import com.example.ui.components.UsageBarChart
@@ -352,31 +354,16 @@ private fun UsageDashboardTab(
                         modifier = Modifier.align(Alignment.CenterHorizontally)
                     )
                 }
-                uiState.lastSyncedMillis?.let { ts ->
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "Last updated ${dateFmt.format(Date(ts))}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.align(Alignment.CenterHorizontally)
-                    )
-                }
             }
         }
 
         // Network filter chips + Bar chart
         item {
-            HanCard(modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    text = if (uiState.selectedPeriod == UsagePeriod.DAILY) {
-                        "Hourly Usage Breakdown"
-                    } else {
-                        "Daily Consumption Breakdown"
-                    },
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Spacer(modifier = Modifier.height(8.dp))
+            ExpandableInfoCard(
+                title = if (uiState.selectedPeriod == UsagePeriod.DAILY) "Hourly Breakdown" else "Daily Breakdown",
+                valueText = summary?.highestPeriodLabel,
+                headerTestTag = "usage_breakdown_expand"
+            ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     UsageNetworkFilter.entries.forEach { filter ->
                         FilterChip(
@@ -387,29 +374,20 @@ private fun UsageDashboardTab(
                         )
                     }
                 }
-                Spacer(modifier = Modifier.height(8.dp))
                 UsageBarChart(series = summary?.series.orEmpty())
                 if (summary?.highestPeriodLabel != null && summary.highestPeriodBytes > 0L) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = "Highest period: ${summary.highestPeriodLabel} (${UsageByteFormatter.format(summary.highestPeriodBytes)})",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                    CompactDetailRow("Peak", "${summary.highestPeriodLabel} (${UsageByteFormatter.format(summary.highestPeriodBytes)})")
                 }
             }
         }
 
         // Wi-Fi vs Mobile split summary
         item {
-            HanCard(modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    text = "Network Split (${uiState.selectedPeriod.label})",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Spacer(modifier = Modifier.height(10.dp))
+            ExpandableInfoCard(
+                title = "Network Split",
+                valueText = uiState.selectedPeriod.label,
+                headerTestTag = "usage_split_expand"
+            ) {
                 UsageSplitBar(
                     wifiBytes = summary?.wifiTotals?.totalBytes ?: 0L,
                     mobileBytes = summary?.mobileTotals?.totalBytes ?: 0L
@@ -443,41 +421,34 @@ private fun UsageDashboardTab(
 
         // Strictly separated Session vs Device card
         item {
-            HanCard(modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    text = "Current Session vs Device Traffic",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Spacer(modifier = Modifier.height(6.dp))
+            ExpandableInfoCard(
+                title = "Session vs Device",
+                valueText = when {
+                    !uiState.isTrackingSupported -> "N/A"
+                    uiState.isUsingExactNetworkStats -> "Exact"
+                    else -> "Est."
+                },
+                headerTestTag = "usage_session_expand"
+            ) {
                 val session = uiState.currentSession
                 if (session != null) {
-                    Text(
-                        text = "Last monitoring session (${session.networkType}): ${UsageByteFormatter.format(session.rxBytes + session.txBytes)} total " +
-                            "(${UsageByteFormatter.format(session.rxBytes)} DL • ${UsageByteFormatter.format(session.txBytes)} UL)",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "HAN app own usage in session: ${UsageByteFormatter.format(session.hanRxBytes + session.hanTxBytes)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    CompactDetailRow("Network", session.networkType)
+                    CompactDetailRow("Session Total", UsageByteFormatter.format(session.rxBytes + session.txBytes))
+                    CompactDetailRow("Download", UsageByteFormatter.format(session.rxBytes))
+                    CompactDetailRow("Upload", UsageByteFormatter.format(session.txBytes))
+                    CompactDetailRow("HAN App Usage", UsageByteFormatter.format(session.hanRxBytes + session.hanTxBytes))
                 } else {
                     Text(
-                        text = "No monitoring session traffic recorded yet. Start live monitoring or tap Sync to record your baseline.",
+                        text = "No session recorded yet.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = if (!uiState.isTrackingSupported) {
-                        "TrafficStats counters are unavailable on this device."
-                    } else if (uiState.isUsingExactNetworkStats) {
-                        "Using Android NetworkStatsManager totals where available. Always advisory — carrier billing remains authoritative."
-                    } else {
-                        "Using local TrafficStats delta tracking. Wi-Fi totals subtract mobile counters and are labeled approximate. Grant Usage Access in Apps & History for exact OS stats."
+                    text = when {
+                        !uiState.isTrackingSupported -> "TrafficStats unavailable"
+                        uiState.isUsingExactNetworkStats -> "Source: NetworkStatsManager"
+                        else -> "Source: TrafficStats (grant Usage Access for exact OS totals)"
                     },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -533,7 +504,7 @@ private fun UsageNetworksAndPatternsTab(
                 if (uiState.monthWifiTotals.isApproximate) {
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Approximate: derived by subtracting Mobile counters from device total.",
+                        text = "Est.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -578,31 +549,21 @@ private fun UsageNetworksAndPatternsTab(
         }
 
         item {
-            HanCard(modifier = Modifier.fillMaxWidth()) {
+            ExpandableInfoCard(
+                title = "Usage Patterns",
+                valueText = "${uiState.patterns.size}",
+                leadingIcon = Icons.Filled.Insights,
+                headerTestTag = "usage_patterns_expand"
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    horizontalArrangement = Arrangement.End
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Filled.Insights,
-                            contentDescription = "Usage patterns",
-                            tint = MaterialTheme.colorScheme.secondary
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Local Usage Patterns",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
                     TextButton(onClick = onRefreshNow) { Text("Refresh") }
                 }
-                Spacer(modifier = Modifier.height(8.dp))
                 if (uiState.patterns.isEmpty()) {
                     Text(
-                        text = "Not enough local history yet. Keep monitoring active over multiple hours or days to detect peak windows, weekday vs weekend trends, and unusual spikes.",
+                        text = "Insufficient history",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -668,18 +629,12 @@ private fun UsageLimitsTab(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Usage Threshold Alerts",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "Integrated with Phase 7 Smart Alerts & Quiet Hours.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    Text(
+                        text = "Usage Threshold Alerts",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f)
+                    )
                     Switch(
                         checked = settings.alertsEnabled,
                         onCheckedChange = { enabled -> onUpdateLimits { it.copy(alertsEnabled = enabled) } },
@@ -710,12 +665,6 @@ private fun UsageLimitsTab(
                         )
                     }
                 }
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = "HAN usage alerts are advisory only. HAN never disables mobile data or modifies your carrier plan.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
         }
 

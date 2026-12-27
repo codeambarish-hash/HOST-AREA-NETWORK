@@ -63,6 +63,8 @@ import com.example.data.local.room.NetworkEventEntity
 import com.example.data.local.room.SignalDiagnosticEntity
 import com.example.data.local.room.SpeedTestEntity
 import com.example.data.telemetry.SignalQuality
+import com.example.ui.components.CompactDetailRow
+import com.example.ui.components.ExpandableRow
 import com.example.ui.components.FeedbackType
 import com.example.ui.components.HanCard
 import com.example.ui.components.HanCompanyFooter
@@ -267,17 +269,11 @@ fun TestHistoryScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Offline Room History ($totalRecordsCount total)",
-                                style = MaterialTheme.typography.titleMedium
-                            )
-                            Text(
-                                text = "Stored locally on this device • Always accessible offline",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        Text(
+                            text = "History ($totalRecordsCount)",
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.weight(1f)
+                        )
                         if (totalRecordsCount > 0) {
                             TextButton(
                                 onClick = { showClearAllDialog = true },
@@ -377,12 +373,7 @@ fun TestHistoryScreen(
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(36.dp)
                             )
-                            Text("No historical records match", style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                text = "Run a speed test, tap Optimize on the Dashboard, or run Diagnostics to record timestamped measurements in Room Database.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Text("No matching records", style = MaterialTheme.typography.titleMedium)
                         }
                     }
                 }
@@ -576,6 +567,11 @@ private fun DiagnosticHistoryCard(
     onDelete: () -> Unit
 ) {
     val qualityEnum = parseQuality(record.signalQuality)
+    val headlineMetric = record.downloadSpeedMbps?.let { formatSpeedWithUnit(it, speedUnit) }
+        ?: record.wifiSignalDbm?.let { "$it dBm" }
+        ?: record.cellularSignalStrength?.let { "$it dBm" }
+        ?: "—"
+
     HanCard(
         modifier = Modifier
             .testTag("history_diag_${record.id}")
@@ -584,40 +580,25 @@ private fun DiagnosticHistoryCard(
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Top
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(
+            Row(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = record.networkType,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    StatusPillBadge(label = record.signalQuality, quality = qualityEnum, showIcon = false)
-                }
                 Text(
-                    text = formatTimestampFull(record.timestamp),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = record.networkType,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
-                val radioLine = buildList {
-                    record.wifiSSID?.let { add("SSID: $it") }
-                    record.wifiSignalDbm?.let { add("Wi-Fi: $it dBm") }
-                    record.cellularSignalStrength?.let { add("Cellular: $it dBm") }
-                    record.cellularOperator?.let { add(it) }
-                }.joinToString(" • ").ifEmpty { record.connectionStatus }
-                Text(
-                    text = radioLine,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                StatusPillBadge(label = record.signalQuality, quality = qualityEnum, showIcon = false)
             }
+            Text(
+                text = headlineMetric,
+                style = HanMonoStyles.Small,
+                color = MaterialTheme.colorScheme.secondary
+            )
             IconButton(
                 onClick = onDelete,
                 modifier = Modifier.testTag("delete_diag_${record.id}")
@@ -631,40 +612,54 @@ private fun DiagnosticHistoryCard(
             }
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ExpandableRow(
+            title = "Details",
+            valueText = formatShortDate(record.timestamp),
+            valueColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            testTag = "history_diag_expand_${record.id}"
         ) {
-            HanMetricTile(modifier = Modifier.weight(1f)) {
-                Text("Download", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(
-                    text = record.downloadSpeedMbps?.let { formatSpeedWithUnit(it, speedUnit) } ?: "—",
-                    style = HanMonoStyles.Small,
-                    color = MaterialTheme.colorScheme.secondary
-                )
+            CompactDetailRow(label = "Recorded", value = formatTimestampFull(record.timestamp))
+            record.wifiSSID?.let { CompactDetailRow(label = "SSID", value = it) }
+            record.wifiSignalDbm?.let { CompactDetailRow(label = "Wi-Fi", value = "$it dBm") }
+            record.cellularSignalStrength?.let { CompactDetailRow(label = "Cellular", value = "$it dBm") }
+            record.cellularOperator?.let { CompactDetailRow(label = "Operator", value = it) }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                HanMetricTile(modifier = Modifier.weight(1f)) {
+                    Text("Download", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        text = record.downloadSpeedMbps?.let { formatSpeedWithUnit(it, speedUnit) } ?: "—",
+                        style = HanMonoStyles.Small,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                }
+                HanMetricTile(modifier = Modifier.weight(1f)) {
+                    Text("Upload", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        text = record.uploadSpeedMbps?.let { "${formatSpeedValue(it, speedUnit)} ${speedUnit.label}" } ?: "—",
+                        style = HanMonoStyles.Small,
+                        color = HanThemeExtras.semanticColors.success
+                    )
+                }
+                HanMetricTile(modifier = Modifier.weight(1f)) {
+                    Text("Ping", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        text = record.pingMs?.let { "${String.format(Locale.US, "%.1f", it)} ms" } ?: "—",
+                        style = HanMonoStyles.Small
+                    )
+                }
             }
-            HanMetricTile(modifier = Modifier.weight(1f)) {
-                Text("Upload", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(
-                    text = record.uploadSpeedMbps?.let { "${formatSpeedValue(it, speedUnit)} ${speedUnit.label}" } ?: "—",
-                    style = HanMonoStyles.Small,
-                    color = HanThemeExtras.semanticColors.success
-                )
-            }
-            HanMetricTile(modifier = Modifier.weight(1f)) {
-                Text("Ping", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(
-                    text = record.pingMs?.let { "${String.format(Locale.US, "%.1f", it)} ms" } ?: "—",
-                    style = HanMonoStyles.Small
-                )
+            Text(
+                text = record.diagnosticSummary,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            TextButton(onClick = onClick) {
+                Text("Full Report", color = MaterialTheme.colorScheme.secondary)
             }
         }
-
-        Text(
-            text = "${record.diagnosticSummary} • Tap for full details",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
     }
 }
 
@@ -684,66 +679,78 @@ private fun SpeedTestHistoryCard(
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Top
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
                 modifier = Modifier.weight(1f),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.Top
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
                     imageVector = Icons.Filled.Speed,
                     contentDescription = null,
                     tint = if (isSuccess) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(top = 2.dp).size(20.dp)
+                    modifier = Modifier.size(20.dp)
                 )
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = "Speed Test • ${entity.networkType}",
-                        style = MaterialTheme.typography.titleSmall
-                    )
-                    Text(
-                        text = formatTimestampFull(entity.timestamp),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = "Endpoint: ${entity.testEndpoint} • Status: ${entity.testStatus}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                Text(
+                    text = entity.networkType,
+                    style = MaterialTheme.typography.titleSmall
+                )
+                StatusPillBadge(
+                    label = if (isSuccess) "Done" else "Failed",
+                    quality = if (isSuccess) SignalQuality.GOOD else SignalQuality.POOR,
+                    showIcon = false
+                )
             }
+            Text(
+                text = entity.downloadAverageMbps?.let { formatSpeedWithUnit(it, speedUnit) } ?: "—",
+                style = HanMonoStyles.Small,
+                color = MaterialTheme.colorScheme.secondary
+            )
             IconButton(onClick = onDelete) {
                 Icon(Icons.Filled.Delete, contentDescription = "Delete speed test", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
             }
         }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+
+        ExpandableRow(
+            title = "Details",
+            valueText = formatShortDate(entity.timestamp),
+            valueColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            testTag = "history_speed_expand_${entity.id}"
         ) {
-            HanMetricTile(modifier = Modifier.weight(1f)) {
-                Text("Avg Down", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(
-                    text = entity.downloadAverageMbps?.let { formatSpeedWithUnit(it, speedUnit) } ?: "Unavailable",
-                    style = HanMonoStyles.Small,
-                    color = MaterialTheme.colorScheme.secondary
-                )
+            CompactDetailRow(label = "Recorded", value = formatTimestampFull(entity.timestamp))
+            CompactDetailRow(label = "Endpoint", value = entity.testEndpoint)
+            CompactDetailRow(label = "Status", value = entity.testStatus)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                HanMetricTile(modifier = Modifier.weight(1f)) {
+                    Text("Avg Down", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        text = entity.downloadAverageMbps?.let { formatSpeedWithUnit(it, speedUnit) } ?: "Unavailable",
+                        style = HanMonoStyles.Small,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                }
+                HanMetricTile(modifier = Modifier.weight(1f)) {
+                    Text("Avg Up", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        text = entity.uploadAverageMbps?.let { formatSpeedWithUnit(it, speedUnit) } ?: "Unavailable",
+                        style = HanMonoStyles.Small,
+                        color = HanThemeExtras.semanticColors.success
+                    )
+                }
+                HanMetricTile(modifier = Modifier.weight(1f)) {
+                    Text("Ping / Jitter", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        text = "${entity.pingMs?.let { String.format(Locale.US, "%.1f", it) } ?: "—"} / ${entity.jitterMs?.let { String.format(Locale.US, "%.1f", it) } ?: "—"} ms",
+                        style = HanMonoStyles.Small
+                    )
+                }
             }
-            HanMetricTile(modifier = Modifier.weight(1f)) {
-                Text("Avg Up", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(
-                    text = entity.uploadAverageMbps?.let { formatSpeedWithUnit(it, speedUnit) } ?: "Unavailable",
-                    style = HanMonoStyles.Small,
-                    color = HanThemeExtras.semanticColors.success
-                )
-            }
-            HanMetricTile(modifier = Modifier.weight(1f)) {
-                Text("Ping / Jitter", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(
-                    text = "${entity.pingMs?.let { String.format(Locale.US, "%.1f", it) } ?: "—"} / ${entity.jitterMs?.let { String.format(Locale.US, "%.1f", it) } ?: "—"} ms",
-                    style = HanMonoStyles.Small
-                )
+            TextButton(onClick = onClick) {
+                Text("Full Report", color = MaterialTheme.colorScheme.secondary)
             }
         }
     }
@@ -758,47 +765,48 @@ private fun NetworkEventHistoryCard(
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Top
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
                 modifier = Modifier.weight(1f),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.Top
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
                     imageVector = Icons.Filled.AutoFixHigh,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.secondary,
-                    modifier = Modifier.padding(top = 2.dp).size(18.dp)
+                    modifier = Modifier.size(18.dp)
                 )
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = event.eventType.replace('_', ' '),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = formatTimestampFull(event.timestamp),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    if (event.previousNetworkType != null || event.currentNetworkType != null) {
-                        Text(
-                            text = "${event.previousNetworkType ?: "—"} -> ${event.currentNetworkType ?: "—"}",
-                            style = HanMonoStyles.Small,
-                            color = MaterialTheme.colorScheme.secondary
-                        )
-                    }
-                    Text(
-                        text = event.description,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                Text(
+                    text = event.eventType.replace('_', ' '),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
             }
             IconButton(onClick = onDelete) {
                 Icon(Icons.Filled.Delete, contentDescription = "Delete event", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
             }
+        }
+
+        ExpandableRow(
+            title = "Details",
+            valueText = formatShortDate(event.timestamp),
+            valueColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            testTag = "history_event_expand_${event.id}"
+        ) {
+            CompactDetailRow(label = "Recorded", value = formatTimestampFull(event.timestamp))
+            if (event.previousNetworkType != null || event.currentNetworkType != null) {
+                CompactDetailRow(
+                    label = "Transition",
+                    value = "${event.previousNetworkType ?: "—"} -> ${event.currentNetworkType ?: "—"}"
+                )
+            }
+            Text(
+                text = event.description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

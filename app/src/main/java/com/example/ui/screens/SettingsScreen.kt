@@ -56,8 +56,11 @@ import com.example.data.local.HanSettings
 import com.example.data.local.SpeedUnit
 import com.example.data.local.ThemeMode
 import com.example.data.telemetry.MonitoringConfig
+import com.example.overlay.OverlayPermissionStatus
 import com.example.overlay.OverlayUiSnapshot
 import com.example.ui.components.BackgroundMonitoringToggleRow
+import com.example.ui.components.CompactSettingItem
+import com.example.ui.components.ExpandableInfoCard
 import com.example.ui.components.FeedbackType
 import com.example.ui.components.FloatingOverlayCard
 import com.example.ui.components.HanCard
@@ -190,8 +193,16 @@ fun SettingsScreen(
         ) {
             // Appearance
             item {
-                HanCard {
-                    Text("Appearance", style = MaterialTheme.typography.titleMedium)
+                val themeLabel = when (settings.themeMode) {
+                    ThemeMode.SYSTEM -> "System"
+                    ThemeMode.LIGHT -> "Light"
+                    ThemeMode.DARK -> "Dark"
+                }
+                CompactSettingItem(
+                    title = "Appearance",
+                    currentValue = themeLabel,
+                    testTag = "settings_appearance_card"
+                ) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ThemeMode.entries.forEach { mode ->
                             FilterChip(
@@ -215,91 +226,146 @@ fun SettingsScreen(
 
             // Home Screen Widgets (one-tap native pinning)
             item {
-                HomeScreenWidgetsCard(onShowFeedback = onShowFeedback)
+                ExpandableInfoCard(
+                    title = "Home Screen Widgets",
+                    valueText = "4 widgets",
+                    headerTestTag = "settings_widgets_expand"
+                ) {
+                    HomeScreenWidgetsCard(onShowFeedback = onShowFeedback)
+                }
             }
 
             // Phase 11 System-Level Floating Dynamic Island Overlay
             item {
-                FloatingOverlayCard(
-                    overlayState = overlayState,
-                    onToggleOverlay = onToggleFloatingOverlay,
-                    onOpenOverlaySettings = onOpenOverlaySettings,
-                    onStopMonitoringAndHide = onStopOverlayMonitoring
-                )
+                val overlayLabel = when {
+                    overlayState.isOverlayEnabled && overlayState.isOverlayVisible -> "Active"
+                    overlayState.isOverlayEnabled && overlayState.isUsingNotificationFallback -> "Fallback"
+                    overlayState.permissionStatus == OverlayPermissionStatus.DENIED -> "Permission"
+                    overlayState.permissionStatus == OverlayPermissionStatus.UNSUPPORTED -> "Unsupported"
+                    else -> "Off"
+                }
+                ExpandableInfoCard(
+                    title = "Floating Overlay",
+                    valueText = overlayLabel,
+                    headerTestTag = "settings_overlay_expand"
+                ) {
+                    FloatingOverlayCard(
+                        overlayState = overlayState,
+                        onToggleOverlay = onToggleFloatingOverlay,
+                        onOpenOverlaySettings = onOpenOverlaySettings,
+                        onStopMonitoringAndHide = onStopOverlayMonitoring
+                    )
+                }
             }
 
-            // Phase 7 Smart Alerts, Quiet Hours & Background Rules shortcut
+            // Feature shortcuts (compact single-row cards)
             item {
                 HanCard(modifier = Modifier.testTag("settings_smart_alerts_card")) {
-                    Text("Smart Alerts & Background Monitoring", style = MaterialTheme.typography.titleMedium)
-                    Button(
-                        onClick = onOpenSmartAlerts,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("settings_open_smart_alerts_btn")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Open Smart Alerts & Widget Settings")
+                        Text(
+                            "Smart Alerts & Rules",
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Button(
+                            onClick = onOpenSmartAlerts,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("settings_open_smart_alerts_btn")
+                        ) {
+                            Text("Open")
+                        }
                     }
                 }
             }
 
-            // Phase 8 Data Usage Analytics & Limits shortcut
             item {
                 HanCard(modifier = Modifier.testTag("settings_data_usage_card")) {
-                    Text("Data Usage Analytics & Limits", style = MaterialTheme.typography.titleMedium)
-                    Button(
-                        onClick = onOpenDataUsage,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("settings_open_data_usage_btn")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Open Data Usage & Limits")
+                        Text(
+                            "Data Usage & Limits",
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Button(
+                            onClick = onOpenDataUsage,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("settings_open_data_usage_btn")
+                        ) {
+                            Text("Open")
+                        }
                     }
                 }
             }
 
-            // Phase 9 Network Health Assistant & Troubleshooting shortcut
             item {
                 HanCard(modifier = Modifier.testTag("settings_health_assistant_card")) {
-                    Text("Network Health Assistant", style = MaterialTheme.typography.titleMedium)
-                    Button(
-                        onClick = onOpenHealthAssistant,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("settings_open_health_assistant_btn")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Open Health Assistant")
+                        Text(
+                            "Health Assistant",
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Button(
+                            onClick = onOpenHealthAssistant,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("settings_open_health_assistant_btn")
+                        ) {
+                            Text("Open")
+                        }
                     }
                 }
             }
 
-            // Phase 10 Security, Battery & Production Readiness shortcut
             item {
                 HanCard(modifier = Modifier.testTag("settings_production_readiness_card")) {
-                    Text("Security, Battery & Production Readiness", style = MaterialTheme.typography.titleMedium)
-                    Button(
-                        onClick = onOpenProductionReadiness,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("settings_open_production_readiness_btn")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Open Production Readiness")
+                        Text(
+                            "Production Readiness",
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Button(
+                            onClick = onOpenProductionReadiness,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("settings_open_production_readiness_btn")
+                        ) {
+                            Text("Open")
+                        }
                     }
                 }
             }
 
             // Spec Section 26: Live Monitoring & Data-Use Protection
             item {
-                HanCard(modifier = Modifier.testTag("settings_live_monitoring_card")) {
-                    Text("Live Monitoring & Data-Use Protection", style = MaterialTheme.typography.titleMedium)
+                CompactSettingItem(
+                    title = "Live Monitoring",
+                    currentValue = "${monConfig.passiveSignalIntervalSeconds}s",
+                    testTag = "settings_live_monitoring_card"
+                ) {
 
                     Text(
                         text = "Passive signal interval (min 2s)",
@@ -521,8 +587,11 @@ fun SettingsScreen(
 
             // Telemetry & Display Preferences
             item {
-                HanCard {
-                    Text("Telemetry & Display", style = MaterialTheme.typography.titleMedium)
+                CompactSettingItem(
+                    title = "Telemetry & Display",
+                    currentValue = settings.speedUnit.label,
+                    testTag = "settings_telemetry_card"
+                ) {
                     Text(
                         text = "Speed display unit",
                         style = MaterialTheme.typography.labelMedium,
@@ -580,8 +649,11 @@ fun SettingsScreen(
 
             // Default Diagnostic Target
             item {
-                HanCard {
-                    Text("Default Diagnostic Target", style = MaterialTheme.typography.titleMedium)
+                CompactSettingItem(
+                    title = "Default Target",
+                    currentValue = settings.defaultPingHost,
+                    testTag = "settings_default_target_card"
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -616,8 +688,11 @@ fun SettingsScreen(
 
             // Local Export & Import (Spec Section 14)
             item {
-                HanCard {
-                    Text("Local Reports & Backup", style = MaterialTheme.typography.titleMedium)
+                ExpandableInfoCard(
+                    title = "Reports & Backup",
+                    valueText = "JSON / CSV",
+                    headerTestTag = "settings_backup_card"
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -667,7 +742,11 @@ fun SettingsScreen(
 
             // Local-Only Storage & Deletion Controls (Spec Sections 2.4 & 18)
             item {
-                HanCard {
+                ExpandableInfoCard(
+                    title = "Local Storage",
+                    valueText = "$placesCount places",
+                    headerTestTag = "settings_storage_card"
+                ) {
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerLow,

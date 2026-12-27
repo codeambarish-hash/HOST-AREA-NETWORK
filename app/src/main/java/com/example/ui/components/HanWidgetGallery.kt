@@ -80,22 +80,12 @@ fun HomeScreenWidgetsCard(
                 tint = MaterialTheme.colorScheme.secondary,
                 modifier = Modifier.size(20.dp)
             )
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Home Screen Widgets",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = if (pinSupported) {
-                        "Tap Add to place any HAN widget directly on your home screen."
-                    } else {
-                        "Long-press your home screen → Widgets → HAN to add widgets."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            Text(
+                text = "Home Screen Widgets",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f)
+            )
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -207,17 +197,18 @@ private fun WidgetOptionRow(
                         }
                     }
                 }
-                Text(
-                    text = kind.sizeLabel,
-                    style = HanMonoStyles.Small,
-                    color = MaterialTheme.colorScheme.secondary
-                )
-                Text(
-                    text = kind.description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.height(4.dp))
+                ExpandableRow(
+                    title = "Details",
+                    valueText = kind.sizeLabel,
+                    testTag = "widget_details_${kind.id}"
+                ) {
+                    Text(
+                        text = kind.description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(modifier = Modifier.height(2.dp))
                 Button(
                     onClick = onAddClick,
                     shape = RoundedCornerShape(10.dp),

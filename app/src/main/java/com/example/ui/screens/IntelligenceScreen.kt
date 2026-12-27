@@ -32,6 +32,7 @@ import com.example.intelligence.TrendMetric
 import com.example.intelligence.TrendPeriod
 import com.example.ui.components.AnomaliesCard
 import com.example.ui.components.DetectedPatternsCard
+import com.example.ui.components.ExpandableInfoCard
 import com.example.ui.components.HanCompanyFooter
 import com.example.ui.components.IntelligenceSettingsSheet
 import com.example.ui.components.NetworkComparisonsCard
@@ -98,15 +99,6 @@ fun IntelligenceScreen(
                 }
             }
 
-            // Local privacy badge line
-            item {
-                Text(
-                    text = "Local statistical engine • ${state.totalHistoricalRecords} stored records • Zero API keys",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
             // A. Overall Network Quality
             item {
                 QualityOverviewCard(
@@ -119,56 +111,92 @@ fun IntelligenceScreen(
 
             // B. Performance Trends
             item {
-                PerformanceTrendsCard(
-                    trendResult = state.trendResult,
-                    selectedPeriod = state.selectedTrendPeriod,
-                    selectedMetric = state.selectedTrendMetric,
-                    onSelectPeriod = onSelectTrendPeriod,
-                    onSelectMetric = onSelectTrendMetric
-                )
+                ExpandableInfoCard(
+                    title = "Performance Trends",
+                    valueText = state.selectedTrendPeriod.label,
+                    headerTestTag = "intel_expand_trends"
+                ) {
+                    PerformanceTrendsCard(
+                        trendResult = state.trendResult,
+                        selectedPeriod = state.selectedTrendPeriod,
+                        selectedMetric = state.selectedTrendMetric,
+                        onSelectPeriod = onSelectTrendPeriod,
+                        onSelectMetric = onSelectTrendMetric
+                    )
+                }
             }
 
             // C. Detected Patterns
             item {
-                DetectedPatternsCard(
-                    insights = state.persistedInsights,
-                    onDismiss = onDismissInsight
-                )
+                ExpandableInfoCard(
+                    title = "Detected Patterns",
+                    valueText = "${state.persistedInsights.size}",
+                    headerTestTag = "intel_expand_patterns"
+                ) {
+                    DetectedPatternsCard(
+                        insights = state.persistedInsights,
+                        onDismiss = onDismissInsight
+                    )
+                }
             }
 
             // D. Anomalies
             item {
-                AnomaliesCard(
-                    anomalies = state.persistedAnomalies,
-                    enabled = state.settings.anomalyDetectionEnabled,
-                    onDismiss = onDismissAnomaly
-                )
+                ExpandableInfoCard(
+                    title = "Anomalies",
+                    valueText = "${state.persistedAnomalies.size}",
+                    headerTestTag = "intel_expand_anomalies"
+                ) {
+                    AnomaliesCard(
+                        anomalies = state.persistedAnomalies,
+                        enabled = state.settings.anomalyDetectionEnabled,
+                        onDismiss = onDismissAnomaly
+                    )
+                }
             }
 
-            // E. Predictions (clearly labeled estimates)
+            // E. Predictions
             item {
-                PredictionsCard(
-                    predictionReport = state.predictionReport,
-                    enabled = state.settings.predictionsEnabled
-                )
+                ExpandableInfoCard(
+                    title = "Predictions",
+                    valueText = if (state.settings.predictionsEnabled) "On" else "Off",
+                    headerTestTag = "intel_expand_predictions"
+                ) {
+                    PredictionsCard(
+                        predictionReport = state.predictionReport,
+                        enabled = state.settings.predictionsEnabled
+                    )
+                }
             }
 
             // F. Smart Recommendations
             item {
-                RecommendationsCard(
-                    recommendations = state.persistedRecommendations,
-                    enabled = state.settings.recommendationsEnabled,
-                    onDismiss = onDismissRecommendation
-                )
+                ExpandableInfoCard(
+                    title = "Recommendations",
+                    valueText = "${state.persistedRecommendations.size}",
+                    headerTestTag = "intel_expand_recommendations"
+                ) {
+                    RecommendationsCard(
+                        recommendations = state.persistedRecommendations,
+                        enabled = state.settings.recommendationsEnabled,
+                        onDismiss = onDismissRecommendation
+                    )
+                }
             }
 
             // G. Network Comparisons
             item {
-                NetworkComparisonsCard(
-                    comparison = state.comparisonResult,
-                    selectedMode = state.selectedComparisonMode,
-                    onSelectMode = onSelectComparisonMode
-                )
+                ExpandableInfoCard(
+                    title = "Network Comparisons",
+                    valueText = state.selectedComparisonMode.label,
+                    headerTestTag = "intel_expand_comparisons"
+                ) {
+                    NetworkComparisonsCard(
+                        comparison = state.comparisonResult,
+                        selectedMode = state.selectedComparisonMode,
+                        onSelectMode = onSelectComparisonMode
+                    )
+                }
             }
 
             item { HanCompanyFooter() }

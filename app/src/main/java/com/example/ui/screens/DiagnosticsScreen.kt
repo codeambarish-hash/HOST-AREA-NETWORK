@@ -36,6 +36,7 @@ import com.example.diagnostics.InternetConnectivityAnalyzer
 import com.example.diagnostics.Phase3DiagnosticsUiState
 import com.example.ui.components.DiagnosticSessionHistoryCard
 import com.example.ui.components.DnsDiagnosticCard
+import com.example.ui.components.ExpandableInfoCard
 import com.example.ui.components.GatewayDiagnosticCard
 import com.example.ui.components.HanCard
 import com.example.ui.components.HanCompanyFooter
@@ -46,6 +47,7 @@ import com.example.ui.components.KeyValueMetricRow
 import com.example.ui.components.LatencyDiagnosticCard
 import com.example.ui.components.OverallHealthControlCard
 import com.example.ui.components.ProbeReliabilityCard
+import java.util.Locale
 
 @Composable
 fun DiagnosticsScreen(
@@ -100,46 +102,43 @@ fun DiagnosticsScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Shortcut to Phase 4 Local Network Intelligence
+            // Shortcut actions
             item {
                 HanCard {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.Insights,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Text(
-                            text = "Quality score, trends, anomalies & predictions",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f)
-                        )
                         OutlinedButton(
                             onClick = onOpenIntelligence,
-                            modifier = Modifier.testTag("diagnostics_open_intelligence")
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("diagnostics_open_intelligence")
                         ) {
+                            Icon(
+                                imageVector = Icons.Filled.Insights,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
                             Text("Insights", maxLines = 1)
                         }
                         OutlinedButton(
                             onClick = onOpenOptimization,
-                            modifier = Modifier.testTag("diagnostics_open_optimization")
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("diagnostics_open_optimization")
                         ) {
                             Text("Optimize", maxLines = 1)
                         }
                     }
-                    Spacer(modifier = Modifier.height(8.dp))
                     Button(
                         onClick = onOpenHealthAssistant,
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("diagnostics_open_health_assistant")
                     ) {
-                        Text("Health Assistant & One-Tap Diagnose")
+                        Text("Health Assistant")
                     }
                 }
             }
@@ -157,73 +156,112 @@ fun DiagnosticsScreen(
 
             // A: Internet Connectivity
             item {
-                InternetStatusDiagnosticCard(result = liveInternetResult)
+                ExpandableInfoCard(
+                    title = "Internet Connectivity",
+                    valueText = liveInternetResult.state.label,
+                    headerTestTag = "diag_expand_internet"
+                ) {
+                    InternetStatusDiagnosticCard(result = liveInternetResult)
+                }
             }
 
             // B: DNS Diagnostics
             item {
-                DnsDiagnosticCard(
-                    config = phase3State.config,
-                    dnsState = phase3State.dnsState,
-                    isBusy = isBusy,
-                    onConfigChange = onConfigChange,
-                    onRunDns = onRunDnsTest,
-                    onCompareResolvers = onCompareDnsResolvers
-                )
+                ExpandableInfoCard(
+                    title = "DNS Diagnostics",
+                    valueText = phase3State.dnsState.activeResult?.responseTimeMs?.let { "${it} ms" } ?: "Tap",
+                    headerTestTag = "diag_expand_dns"
+                ) {
+                    DnsDiagnosticCard(
+                        config = phase3State.config,
+                        dnsState = phase3State.dnsState,
+                        isBusy = isBusy,
+                        onConfigChange = onConfigChange,
+                        onRunDns = onRunDnsTest,
+                        onCompareResolvers = onCompareDnsResolvers
+                    )
+                }
             }
 
             // C: Latency & Round-Trip
             item {
-                LatencyDiagnosticCard(
-                    config = phase3State.config,
-                    result = phase3State.latencyResult,
-                    isBusy = isBusy,
-                    onConfigChange = onConfigChange,
-                    onRunLatency = onRunLatencyTest
-                )
+                ExpandableInfoCard(
+                    title = "Latency & Round-Trip",
+                    valueText = phase3State.latencyResult?.medianMs?.let { "${String.format(Locale.US, "%.1f", it)} ms" } ?: "Tap",
+                    headerTestTag = "diag_expand_latency"
+                ) {
+                    LatencyDiagnosticCard(
+                        config = phase3State.config,
+                        result = phase3State.latencyResult,
+                        isBusy = isBusy,
+                        onConfigChange = onConfigChange,
+                        onRunLatency = onRunLatencyTest
+                    )
+                }
             }
 
             // D: Jitter Analyzer
             item {
-                JitterDiagnosticCard(jitter = phase3State.jitterResult)
+                ExpandableInfoCard(
+                    title = "Jitter",
+                    valueText = phase3State.jitterResult?.averageJitterMs?.let { "${String.format(Locale.US, "%.1f", it)} ms" } ?: "Tap",
+                    headerTestTag = "diag_expand_jitter"
+                ) {
+                    JitterDiagnosticCard(jitter = phase3State.jitterResult)
+                }
             }
 
             // E: Packet Loss / Probe Reliability
             item {
-                ProbeReliabilityCard(reliability = phase3State.probeReliabilityResult)
+                ExpandableInfoCard(
+                    title = "Probe Reliability",
+                    valueText = phase3State.probeReliabilityResult?.failureRatePercent?.let { "${String.format(Locale.US, "%.0f", it)}% fail" } ?: "Tap",
+                    headerTestTag = "diag_expand_reliability"
+                ) {
+                    ProbeReliabilityCard(reliability = phase3State.probeReliabilityResult)
+                }
             }
 
             // F: Gateway Reachability
             item {
-                GatewayDiagnosticCard(
-                    result = phase3State.gatewayResult,
-                    isBusy = isBusy,
-                    onRunGateway = onRunGatewayTest
-                )
+                ExpandableInfoCard(
+                    title = "Gateway",
+                    valueText = snapshot.gatewayAddress ?: "Unavailable",
+                    headerTestTag = "diag_expand_gateway"
+                ) {
+                    GatewayDiagnosticCard(
+                        result = phase3State.gatewayResult,
+                        isBusy = isBusy,
+                        onRunGateway = onRunGatewayTest
+                    )
+                }
             }
 
             // G: HTTPS & TLS Connectivity
             item {
-                HttpsDiagnosticCard(
-                    config = phase3State.config,
-                    result = phase3State.httpsResult,
-                    isBusy = isBusy,
-                    onConfigChange = onConfigChange,
-                    onRunHttps = onRunHttpsTest
-                )
+                ExpandableInfoCard(
+                    title = "HTTPS & TLS",
+                    valueText = phase3State.httpsResult?.totalDurationMs?.let { "${String.format(Locale.US, "%.0f", it)} ms" } ?: "Tap",
+                    headerTestTag = "diag_expand_https"
+                ) {
+                    HttpsDiagnosticCard(
+                        config = phase3State.config,
+                        result = phase3State.httpsResult,
+                        isBusy = isBusy,
+                        onConfigChange = onConfigChange,
+                        onRunHttps = onRunHttpsTest
+                    )
+                }
             }
 
-            // Interface & Routing Inspector (preserved from existing app)
+            // Interface & Routing Inspector
             item {
-                HanCard {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(Icons.Filled.Lan, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
-                        Text("Interface & Routing Properties", style = MaterialTheme.typography.titleMedium)
-                    }
+                ExpandableInfoCard(
+                    title = "Interface & Routing",
+                    valueText = snapshot.activeTransport,
+                    leadingIcon = Icons.Filled.Lan,
+                    headerTestTag = "diag_expand_routing"
+                ) {
                     KeyValueMetricRow("Active Transport", snapshot.activeTransport)
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     KeyValueMetricRow("Interface", snapshot.interfaceName ?: unavailable)
@@ -248,15 +286,21 @@ fun DiagnosticsScreen(
 
             // Diagnostic Session History (Room v4)
             item {
-                DiagnosticSessionHistoryCard(
-                    sessions = diagnosticSessions,
-                    expandedSessionId = expandedSessionId,
-                    expandedDnsRecords = expandedDnsRecords,
-                    expandedLatencyRecords = expandedLatencyRecords,
-                    onToggleExpand = onToggleExpandSession,
-                    onDeleteSession = onDeleteSession,
-                    onClearAll = onClearDiagnosticHistory
-                )
+                ExpandableInfoCard(
+                    title = "Session History",
+                    valueText = "${diagnosticSessions.size}",
+                    headerTestTag = "diag_expand_sessions"
+                ) {
+                    DiagnosticSessionHistoryCard(
+                        sessions = diagnosticSessions,
+                        expandedSessionId = expandedSessionId,
+                        expandedDnsRecords = expandedDnsRecords,
+                        expandedLatencyRecords = expandedLatencyRecords,
+                        onToggleExpand = onToggleExpandSession,
+                        onDeleteSession = onDeleteSession,
+                        onClearAll = onClearDiagnosticHistory
+                    )
+                }
             }
 
             item {

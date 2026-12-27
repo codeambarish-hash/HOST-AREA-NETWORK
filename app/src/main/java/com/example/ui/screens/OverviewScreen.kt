@@ -90,9 +90,13 @@ import com.example.monitoring.Phase1MonitoringState
 import com.example.monitoring.common.SignalIntelligence
 import com.example.ui.components.ActiveSpeedPointsChart
 import com.example.ui.components.BackgroundMonitoringToggleRow
+import com.example.ui.components.CompactDetailRow
+import com.example.ui.components.ExpandableInfoCard
+import com.example.ui.components.ExpandableRow
 import com.example.ui.components.FreshnessBadge
 import com.example.ui.components.HanCard
 import com.example.ui.components.HanCompanyFooter
+import com.example.ui.components.InlineStatusIndicator
 import com.example.ui.components.LiveTrafficCard
 import com.example.ui.components.NetworkStabilityCard
 import com.example.ui.components.NetworkStatusPill
@@ -381,16 +385,13 @@ fun OverviewScreen(
                         )
                     }
 
-                    Text(
-                        text = if (phase1State.uptime.isSessionLive) {
-                            val label = if (phase1State.uptime.isConnected) "Connected for" else "Disconnected for"
-                            "$label ${Phase1Formatters.formatDurationHms(phase1State.uptime.currentStateDurationMs)} • ${if (snapshot.isMetered) "Metered" else "Unmetered"}"
-                        } else {
-                            "Observed ${formatTimestamp(liveSnapshot.capturedAtMillis)} • Stability: ${stability.label}${if (snapshot.isMetered) " • Metered" else ""}"
-                        },
-                        style = HanMonoStyles.Small,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    if (phase1State.uptime.isSessionLive) {
+                        Text(
+                            text = "${if (phase1State.uptime.isConnected) "Connected" else "Disconnected"} • ${Phase1Formatters.formatDurationHms(phase1State.uptime.currentStateDurationMs)}",
+                            style = HanMonoStyles.Small,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
 
                     if (isTesting) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -507,14 +508,29 @@ fun OverviewScreen(
                 }
             }
 
-            // 1B. Phase 1 Live Traffic Card (real-time device & HAN UID TrafficStats)
+            // 1B. Phase 1 Live Traffic (collapsed by default)
             item {
-                LiveTrafficCard(state = phase1State)
+                val dlRate = phase1State.trafficRate.downloadBytesPerSec?.let {
+                    Phase1Formatters.formatBytesPerSecond(it, phase1State.trafficRate.isDeviceTrafficSupported)
+                }
+                ExpandableInfoCard(
+                    title = "Live Traffic",
+                    valueText = dlRate?.let { "↓ $it" },
+                    headerTestTag = "overview_expand_live_traffic"
+                ) {
+                    LiveTrafficCard(state = phase1State)
+                }
             }
 
-            // 1C. Phase 1 Connection Stability & Uptime Intelligence Card
+            // 1C. Phase 1 Connection Stability & Uptime (collapsed by default)
             item {
-                NetworkStabilityCard(state = phase1State)
+                ExpandableInfoCard(
+                    title = "Stability & Uptime",
+                    valueText = stability.label,
+                    headerTestTag = "overview_expand_stability"
+                ) {
+                    NetworkStabilityCard(state = phase1State)
+                }
             }
 
             // 2. Spec Section 26 + Phase 1: Live Monitoring Controls Card
@@ -652,80 +668,93 @@ fun OverviewScreen(
                         }
                     }
 
-                    // Passive Refresh Now + Save Current Measurement
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ExpandableRow(
+                        title = "Monitoring Options",
+                        valueText = if (backgroundMonitoringEnabled) "BG On" else "FG Only",
+                        testTag = "overview_expand_monitoring_options"
                     ) {
-                        OutlinedButton(
-                            onClick = onRefreshPassiveNow,
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("refresh_passive_now_button")
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Refresh Now", style = MaterialTheme.typography.labelMedium)
+                            OutlinedButton(
+                                onClick = onRefreshPassiveNow,
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("refresh_passive_now_button")
+                            ) {
+                                Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Refresh", style = MaterialTheme.typography.labelMedium)
+                            }
+                            OutlinedButton(
+                                onClick = onOpenSaveCurrentMeasurement,
+                                enabled = liveSnapshot.hasAnyActualObservation,
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.5f)),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                modifier = Modifier
+                                    .weight(1.25f)
+                                    .height(48.dp)
+                                    .testTag("save_current_measurement_button")
+                            ) {
+                                Icon(Icons.Filled.BookmarkAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Save Snapshot", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                            }
                         }
-                        OutlinedButton(
-                            onClick = onOpenSaveCurrentMeasurement,
-                            enabled = liveSnapshot.hasAnyActualObservation,
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.5f)),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
-                            modifier = Modifier
-                                .weight(1.25f)
-                                .height(48.dp)
-                                .testTag("save_current_measurement_button")
-                        ) {
-                            Icon(Icons.Filled.BookmarkAdd, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Save Current Measurement", style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                        }
-                    }
 
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-                    BackgroundMonitoringToggleRow(
-                        enabled = backgroundMonitoringEnabled,
-                        backgroundIntervalSec = backgroundIntervalSec,
-                        onToggle = onToggleBackgroundMonitoring,
-                        onPermissionDenied = onNotificationPermissionDenied
-                    )
+                        BackgroundMonitoringToggleRow(
+                            enabled = backgroundMonitoringEnabled,
+                            backgroundIntervalSec = backgroundIntervalSec,
+                            onToggle = onToggleBackgroundMonitoring,
+                            onPermissionDenied = onNotificationPermissionDenied
+                        )
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        TextButton(
-                            onClick = onOpenMonitoringSettings,
-                            modifier = Modifier.testTag("configure_intervals_button")
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Filled.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Configure Intervals", color = MaterialTheme.colorScheme.secondary)
-                        }
-                        TextButton(
-                            onClick = onOpenMonitoringSettings,
-                            modifier = Modifier.testTag("data_use_settings_button")
-                        ) {
-                            Text("Data-Use Settings", color = MaterialTheme.colorScheme.secondary)
+                            TextButton(
+                                onClick = onOpenMonitoringSettings,
+                                modifier = Modifier.testTag("configure_intervals_button")
+                            ) {
+                                Icon(Icons.Filled.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Intervals", color = MaterialTheme.colorScheme.secondary)
+                            }
+                            TextButton(
+                                onClick = onOpenMonitoringSettings,
+                                modifier = Modifier.testTag("data_use_settings_button")
+                            ) {
+                                Text("Data-Use", color = MaterialTheme.colorScheme.secondary)
+                            }
                         }
                     }
                 }
             }
 
-            // 2B. Phase 1 Recent Network Events Card
-            item {
-                RecentNetworkEventsCard(
-                    events = recentNetworkEvents,
-                    onViewAllHistory = onOpenHistory
-                )
+            // 2B. Phase 1 Recent Network Events (collapsed by default)
+            if (recentNetworkEvents.isNotEmpty()) {
+                item {
+                    ExpandableInfoCard(
+                        title = "Recent Events",
+                        valueText = "${recentNetworkEvents.size}",
+                        headerTestTag = "overview_expand_recent_events"
+                    ) {
+                        RecentNetworkEventsCard(
+                            events = recentNetworkEvents,
+                            onViewAllHistory = onOpenHistory
+                        )
+                    }
+                }
             }
 
             // 3. Active HTTP Speed & Latency Metrics 2x2 Grid with independent freshness badge
@@ -735,21 +764,11 @@ fun OverviewScreen(
                 val jitterQuality = classifyJitterMs(displayJitter)
 
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Active Speed & Latency (HTTP Test)",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        FreshnessBadge(
-                            lastUpdatedMillis = speedUpdatedMillis,
-                            isStale = freshnessPolicy.isActiveSpeedStale(speedUpdatedMillis, nowMillis)
-                        )
-                    }
+                    Text(
+                        text = "Speed & Latency",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -907,117 +926,100 @@ fun OverviewScreen(
                         }
                     }
 
-                    // Wi-Fi row
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable(onClick = onOpenWifi)
-                            .padding(vertical = 6.dp)
-                            .testTag("overview_open_wifi_card"),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Wifi,
-                                    contentDescription = null,
-                                    tint = qualityForegroundColor(wifiQuality),
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Column {
-                                    Text(
-                                        text = "Wi-Fi ${snapshot.wifiBand?.let { "($it)" } ?: ""}".trim(),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    FreshnessBadge(
-                                        lastUpdatedMillis = wifiUpdatedMillis,
-                                        isStale = freshnessPolicy.isPassiveSignalStale(wifiUpdatedMillis, nowMillis),
-                                        prefix = "Android Wi-Fi API •"
-                                    )
-                                }
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = snapshot.wifiRssiDbm?.let { "$it dBm • ${wifiQuality.label}" }
-                                        ?: if (snapshot.wifiConnected) "Unavailable" else "Not connected",
-                                    style = HanMonoStyles.Medium,
+                    // Wi-Fi collapsible row (default collapsed — no API/timestamp clutter)
+                    ExpandableRow(
+                        title = "Wi-Fi ${snapshot.wifiBand?.let { "($it)" } ?: ""}".trim(),
+                        valueText = snapshot.wifiRssiDbm?.let { "$it dBm" }
+                            ?: if (snapshot.wifiConnected) "Unavailable" else "Offline",
+                        valueColor = qualityForegroundColor(wifiQuality),
+                        leadingIcon = Icons.Filled.Wifi,
+                        leadingIconTint = qualityForegroundColor(wifiQuality),
+                        trailingBadge = {
+                            InlineStatusIndicator(
+                                label = if (snapshot.wifiConnected) wifiQuality.label else "Off",
+                                dotColor = qualityForegroundColor(wifiQuality)
+                            )
+                        },
+                        alwaysVisibleBottom = if (snapshot.wifiRssiDbm != null) {
+                            {
+                                SignalProgressBar(
+                                    progress = rssiToProgress(snapshot.wifiRssiDbm, -95, -35),
                                     color = qualityForegroundColor(wifiQuality)
                                 )
-                                Icon(Icons.Filled.ChevronRight, contentDescription = "Open Wi-Fi Analyzer", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                        }
-                        if (snapshot.wifiRssiDbm != null) {
-                            SignalProgressBar(
-                                progress = rssiToProgress(snapshot.wifiRssiDbm, -95, -35),
-                                color = qualityForegroundColor(wifiQuality)
-                            )
+                        } else null,
+                        testTag = "overview_open_wifi_card"
+                    ) {
+                        CompactDetailRow("Band", snapshot.wifiBand ?: "Unavailable")
+                        CompactDetailRow("Signal Strength", snapshot.wifiRssiDbm?.let { "$it dBm" } ?: "Unavailable")
+                        CompactDetailRow("Quality", if (snapshot.wifiConnected) wifiQuality.label else "Offline")
+                        snapshot.wifiSsid?.let { CompactDetailRow("Network", it) }
+                        snapshot.wifiChannel?.let { CompactDetailRow("Channel", "Ch $it") }
+                        snapshot.wifiLinkSpeedMbps?.let { CompactDetailRow("Link Speed", "$it Mbps") }
+                        snapshot.wifiStandard?.let { CompactDetailRow("Standard", it) }
+                        snapshot.wifiSecurityType?.let { CompactDetailRow("Security", it) }
+                        snapshot.localIpv4?.let { CompactDetailRow("Local IP", it) }
+                        snapshot.gatewayAddress?.let { CompactDetailRow("Gateway", it) }
+                        wifiUpdatedMillis?.let { CompactDetailRow("Updated", formatTimestamp(it)) }
+                        CompactDetailRow("Source", "Android Wi-Fi API")
+                        OutlinedButton(
+                            onClick = onOpenWifi,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("overview_wifi_open_analyzer_btn")
+                        ) {
+                            Text("Open Wi-Fi Analyzer")
                         }
                     }
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-                    // Cellular row
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable(onClick = onOpenMobile)
-                            .padding(vertical = 6.dp)
-                            .testTag("overview_open_mobile_card"),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.SignalCellularAlt,
-                                    contentDescription = null,
-                                    tint = qualityForegroundColor(mobileQuality),
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Column {
-                                    Text(
-                                        text = "Cellular ${snapshot.cellularType?.let { "($it)" } ?: ""}".trim(),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    FreshnessBadge(
-                                        lastUpdatedMillis = cellularUpdatedMillis,
-                                        isStale = freshnessPolicy.isPassiveSignalStale(cellularUpdatedMillis, nowMillis),
-                                        prefix = "Telephony API •"
-                                    )
-                                }
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = snapshot.primaryCellularDbm?.let { "$it dBm" }
-                                        ?: snapshot.cellularState.label,
-                                    style = HanMonoStyles.Medium,
+                    // Cellular collapsible row (default collapsed — no API/timestamp clutter)
+                    ExpandableRow(
+                        title = "Cellular",
+                        valueText = snapshot.primaryCellularDbm?.let { "$it dBm" }
+                            ?: snapshot.cellularState.label,
+                        valueColor = qualityForegroundColor(mobileQuality),
+                        leadingIcon = Icons.Filled.SignalCellularAlt,
+                        leadingIconTint = qualityForegroundColor(mobileQuality),
+                        trailingBadge = {
+                            InlineStatusIndicator(
+                                label = mobileQuality.label,
+                                dotColor = qualityForegroundColor(mobileQuality)
+                            )
+                        },
+                        alwaysVisibleBottom = if (snapshot.primaryCellularDbm != null) {
+                            {
+                                SignalProgressBar(
+                                    progress = rssiToProgress(snapshot.primaryCellularDbm, -120, -60),
                                     color = qualityForegroundColor(mobileQuality)
                                 )
-                                Icon(Icons.Filled.ChevronRight, contentDescription = "Open Mobile Analyzer", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                        }
-                        if (snapshot.primaryCellularDbm != null) {
-                            SignalProgressBar(
-                                progress = rssiToProgress(snapshot.primaryCellularDbm, -120, -60),
-                                color = qualityForegroundColor(mobileQuality)
-                            )
+                        } else null,
+                        testTag = "overview_open_mobile_card"
+                    ) {
+                        CompactDetailRow("Network Type", snapshot.cellularType ?: "Unavailable")
+                        CompactDetailRow("Signal Strength", snapshot.primaryCellularDbm?.let { "$it dBm" } ?: "Unavailable")
+                        CompactDetailRow("Quality", mobileQuality.label)
+                        snapshot.cellularCarrier?.let { CompactDetailRow("Operator", it) }
+                        CompactDetailRow("Service State", snapshot.cellularServiceStateLabel)
+                        snapshot.cellularIsRoaming?.let { CompactDetailRow("Roaming", if (it) "Yes" else "Home") }
+                        snapshot.cellularSimSlot?.let { CompactDetailRow("SIM Slot", "SIM $it") }
+                        cellularUpdatedMillis?.let { CompactDetailRow("Updated", formatTimestamp(it)) }
+                        CompactDetailRow("Source", "Telephony API")
+                        OutlinedButton(
+                            onClick = onOpenMobile,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("overview_mobile_open_analyzer_btn")
+                        ) {
+                            Text("Open Cellular Analyzer")
                         }
                     }
 
@@ -1089,14 +1091,13 @@ fun OverviewScreen(
                 }
             }
 
-            // 5. Rolling 10-Minute Signal Fluctuation Graph (Compose Canvas)
+            // 5. Rolling 10-Minute Signal Fluctuation Graph (collapsed by default)
             item {
-                HanCard(modifier = Modifier.testTag("overview_live_signal_chart_card")) {
-                    Text(
-                        text = "Signal Fluctuation (10 min)",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                ExpandableInfoCard(
+                    title = "Signal Fluctuation",
+                    valueText = "10 min",
+                    headerTestTag = "overview_live_signal_chart_card"
+                ) {
                     SignalFluctuation10MinChart(
                         points = signalHistory10Min,
                         nowMillis = effectiveNowMillis
@@ -1104,19 +1105,21 @@ fun OverviewScreen(
                 }
             }
 
-            // 6. Spec Section 26.10: Separate Active Speed-Test Results Chart
+            // 6. Active Speed-Test Results Chart & Timestamps (collapsed by default)
             item {
-                HanCard(modifier = Modifier.testTag("overview_live_graph_card")) {
+                ExpandableInfoCard(
+                    title = "Speed Test Details",
+                    valueText = speedUpdatedMillis?.let { formatTimestamp(it) },
+                    headerTestTag = "overview_live_graph_card"
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "Active Speed-Test Results",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f)
+                        FreshnessBadge(
+                            lastUpdatedMillis = speedUpdatedMillis,
+                            isStale = freshnessPolicy.isActiveSpeedStale(speedUpdatedMillis, nowMillis)
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             ChartLegendDot("Down", MaterialTheme.colorScheme.secondary)
@@ -1128,23 +1131,13 @@ fun OverviewScreen(
                 }
             }
 
-            // 7. Recent Saved Measurements
+            // 7. Recent Saved Measurements (collapsed by default)
             item {
-                HanCard(modifier = Modifier.testTag("overview_recent_tests_card")) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Recent Measurements",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        TextButton(onClick = onOpenHistory) {
-                            Text("View all", color = MaterialTheme.colorScheme.secondary)
-                        }
-                    }
+                ExpandableInfoCard(
+                    title = "Recent Measurements",
+                    valueText = if (recentHistory.isEmpty()) "0" else "${recentHistory.size}",
+                    headerTestTag = "overview_recent_tests_card"
+                ) {
                     if (recentHistory.isEmpty()) {
                         Text(
                             text = "No Measurements Yet",
@@ -1168,7 +1161,7 @@ fun OverviewScreen(
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        text = "${entry.transport.label} • ${entry.captureMode.label} • ${formatTimestamp(entry.capturedAtMillis)}",
+                                        text = "${entry.transport.label} • ${formatTimestamp(entry.capturedAtMillis)}",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -1194,6 +1187,12 @@ fun OverviewScreen(
                                     }
                                 }
                             }
+                        }
+                        TextButton(
+                            onClick = onOpenHistory,
+                            modifier = Modifier.align(Alignment.End)
+                        ) {
+                            Text("View All History", color = MaterialTheme.colorScheme.secondary)
                         }
                     }
                 }

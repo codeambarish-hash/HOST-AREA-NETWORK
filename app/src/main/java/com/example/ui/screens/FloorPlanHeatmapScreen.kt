@@ -87,6 +87,7 @@ import com.example.mapping.ResolvedHeatmapMarker
 import com.example.mapping.SignalGrade
 import com.example.mapping.SignalHeatmapEngine
 import com.example.ui.components.AddMarkerDialog
+import com.example.ui.components.ExpandableInfoCard
 import com.example.ui.components.FloorPlanEditorDialog
 import com.example.ui.components.HanCard
 import com.example.ui.components.MarkerDetailBottomSheet
@@ -203,18 +204,12 @@ fun FloorPlanHeatmapScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Local Floor Plans",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "Offline mapping • Zero API keys",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        Text(
+                            text = "Local Floor Plans",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f)
+                        )
                         Button(
                             onClick = { showCreateDialog = true },
                             modifier = Modifier.testTag("p5_add_floor_plan_button")
@@ -273,11 +268,6 @@ fun FloorPlanHeatmapScreen(
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
-                            Text(
-                                text = "Create a floor plan with an imported image or a blank architectural blueprint grid, then place real measurement markers.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Button(
                                     onClick = { showCreateDialog = true },
@@ -298,26 +288,22 @@ fun FloorPlanHeatmapScreen(
             } else {
                 // Metric & Transport Filters
                 item {
-                    HanCard {
+                    ExpandableInfoCard(
+                        title = "Heatmap Metric",
+                        valueText = "${state.selectedTransport.label} • ${state.selectedMetric.shortLabel}",
+                        headerTestTag = "p5_heatmap_filters_expand"
+                    ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Text(
-                                text = "Heatmap Metric",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                HeatmapTransportFilter.entries.forEach { tf ->
-                                    FilterChip(
-                                        selected = state.selectedTransport == tf,
-                                        onClick = { onSelectTransport(tf) },
-                                        label = { Text(tf.label) },
-                                        modifier = Modifier.testTag("p5_transport_${tf.name.lowercase()}")
-                                    )
-                                }
+                            HeatmapTransportFilter.entries.forEach { tf ->
+                                FilterChip(
+                                    selected = state.selectedTransport == tf,
+                                    onClick = { onSelectTransport(tf) },
+                                    label = { Text(tf.label) },
+                                    modifier = Modifier.testTag("p5_transport_${tf.name.lowercase()}")
+                                )
                             }
                         }
 
@@ -342,22 +328,12 @@ fun FloorPlanHeatmapScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Estimated Heatmap Overlay (IDW)",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = if (measuredMarkerCount < SignalHeatmapEngine.MIN_POINTS_FOR_INTERPOLATION) {
-                                        "Needs at least 2 measured markers for estimation"
-                                    } else {
-                                        "Translucent estimates between real points only"
-                                    },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                            Text(
+                                text = "Estimated Overlay (IDW)",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f)
+                            )
                             Switch(
                                 checked = state.showEstimatedInterpolation,
                                 onCheckedChange = onToggleInterpolation,
@@ -569,12 +545,11 @@ fun FloorPlanHeatmapScreen(
                     val bands = remember(state.selectedMetric) {
                         SignalHeatmapEngine.legendBandsFor(state.selectedMetric)
                     }
-                    HanCard {
-                        Text(
-                            text = "${state.selectedMetric.label} Thresholds",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
+                    ExpandableInfoCard(
+                        title = "Thresholds",
+                        valueText = state.selectedMetric.shortLabel,
+                        headerTestTag = "p5_heatmap_legend_expand"
+                    ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -615,11 +590,6 @@ fun FloorPlanHeatmapScreen(
                                 }
                             }
                         }
-                        Text(
-                            text = "Real markers show measured averages. Dashed or translucent regions appear only when IDW estimation is enabled with 2+ measured points.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                     }
                 }
             }

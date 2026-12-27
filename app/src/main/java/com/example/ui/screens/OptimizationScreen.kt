@@ -57,8 +57,11 @@ import com.example.optimization.SmartOptimizationRecommendation
 import com.example.optimization.TroubleshootingWorkflowType
 import com.example.optimization.WorkflowStepKind
 import com.example.ui.components.BeforeAfterComparisonCard
+import com.example.ui.components.CompactDetailRow
 import com.example.ui.components.DetectedProblemCard
 import com.example.ui.components.EmptyOptimizationHealthyCard
+import com.example.ui.components.ExpandableInfoCard
+import com.example.ui.components.ExpandableRow
 import com.example.ui.components.HanCard
 import com.example.ui.components.HanCompanyFooter
 import com.example.ui.components.OutcomePill
@@ -150,8 +153,7 @@ fun OptimizationScreen(
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
                                         Text(
-                                            text = "${state.currentQualityLabel} • ${state.detectedProblems.size} issue(s) • " +
-                                                (state.lastAnalyzedAtMillis?.let { "Checked ${formatTimestamp(it)}" } ?: "Not checked yet"),
+                                            text = "${state.currentQualityLabel} • ${state.detectedProblems.size} issue(s)",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -166,11 +168,6 @@ fun OptimizationScreen(
                                         Text(if (state.isAnalyzing) "Checking…" else "Scan")
                                     }
                                 }
-                                Text(
-                                    text = "100% local rule-based optimization. HAN never modifies system settings silently.",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
                             }
                         }
 
@@ -224,33 +221,35 @@ fun OptimizationScreen(
                             }
                         } else {
                             item {
-                                Text(
-                                    text = "Detected Problems",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                            items(state.detectedProblems, key = { it.problemKey }) { problem ->
-                                DetectedProblemCard(problem = problem)
+                                ExpandableInfoCard(
+                                    title = "Detected Problems",
+                                    valueText = "${state.detectedProblems.size}",
+                                    headerTestTag = "p6_expand_problems"
+                                ) {
+                                    state.detectedProblems.forEach { problem ->
+                                        DetectedProblemCard(problem = problem)
+                                    }
+                                }
                             }
                         }
 
                         // C. Smart Recommendations
                         if (state.recommendations.isNotEmpty()) {
                             item {
-                                Text(
-                                    text = "Recommended Actions",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                            items(state.recommendations, key = { it.id }) { rec ->
-                                SmartRecommendationCard(
-                                    recommendation = rec,
-                                    onStartWorkflow = { onStartWorkflowFromRecommendation(rec) },
-                                    onLaunchSafeAction = onLaunchSafeAction,
-                                    onDismiss = { onDismissRecommendation(rec.id) }
-                                )
+                                ExpandableInfoCard(
+                                    title = "Recommended Actions",
+                                    valueText = "${state.recommendations.size}",
+                                    headerTestTag = "p6_expand_recommendations"
+                                ) {
+                                    state.recommendations.forEach { rec ->
+                                        SmartRecommendationCard(
+                                            recommendation = rec,
+                                            onStartWorkflow = { onStartWorkflowFromRecommendation(rec) },
+                                            onLaunchSafeAction = onLaunchSafeAction,
+                                            onDismiss = { onDismissRecommendation(rec.id) }
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -265,11 +264,6 @@ fun OptimizationScreen(
                                         text = "Guided Troubleshooting",
                                         style = MaterialTheme.typography.titleMedium,
                                         color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = "Pick a detected recommendation from Overview, or launch a step-by-step latency & stability guide below.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Button(
                                         onClick = onStartGeneralWorkflow,
@@ -458,14 +452,9 @@ fun OptimizationScreen(
                             item {
                                 HanCard {
                                     Text(
-                                        text = "No optimization history yet",
+                                        text = "No history yet",
                                         style = MaterialTheme.typography.titleMedium,
                                         color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = "Completed, cancelled, and verified troubleshooting workflows appear here locally.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
@@ -478,17 +467,14 @@ fun OptimizationScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = session.problemTitle,
-                                                style = MaterialTheme.typography.titleSmall,
-                                                color = MaterialTheme.colorScheme.onSurface
-                                            )
-                                            Text(
-                                                text = "${TroubleshootingWorkflowType.fromKey(session.workflowType).title} • ${formatTimestamp(session.startedAt)}",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
+                                        Text(
+                                            text = session.problemTitle,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        session.resultClassification?.let { cls ->
+                                            OutcomePill(outcome = OptimizationOutcome.fromKey(cls))
                                         }
                                         IconButton(
                                             onClick = { onDeleteHistorySession(session.id) },
@@ -503,53 +489,37 @@ fun OptimizationScreen(
                                         }
                                     }
 
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically
+                                    ExpandableRow(
+                                        title = "Details",
+                                        valueText = session.status,
+                                        valueColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        testTag = "p6_expand_session_${session.id}"
                                     ) {
-                                        Surface(
-                                            shape = RoundedCornerShape(8.dp),
-                                            color = MaterialTheme.colorScheme.surfaceContainerLow
-                                        ) {
+                                        CompactDetailRow(
+                                            label = "Workflow",
+                                            value = TroubleshootingWorkflowType.fromKey(session.workflowType).title
+                                        )
+                                        CompactDetailRow(label = "Started", value = formatTimestamp(session.startedAt))
+                                        session.baselineSnapshotSummary?.let { base ->
+                                            CompactDetailRow(label = "Before", value = base)
+                                        }
+                                        session.afterSnapshotSummary?.let { after ->
+                                            CompactDetailRow(label = "After", value = after)
+                                        }
+                                        linkedComp?.summaryText?.let { sum ->
                                             Text(
-                                                text = session.status,
+                                                text = sum,
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                                color = MaterialTheme.colorScheme.primary
                                             )
                                         }
-                                        session.resultClassification?.let { cls ->
-                                            OutcomePill(outcome = OptimizationOutcome.fromKey(cls))
-                                        }
-                                    }
-
-                                    session.baselineSnapshotSummary?.let { base ->
-                                        Text(
-                                            text = "Before: $base",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    session.afterSnapshotSummary?.let { after ->
-                                        Text(
-                                            text = "After: $after",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    linkedComp?.summaryText?.let { sum ->
-                                        Text(
-                                            text = sum,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
-                                    if (session.status == "IN_PROGRESS") {
-                                        OutlinedButton(
-                                            onClick = { onResumeSession(session) },
-                                            modifier = Modifier.testTag("p6_hist_resume_${session.id}")
-                                        ) {
-                                            Text("Resume Workflow")
+                                        if (session.status == "IN_PROGRESS") {
+                                            OutlinedButton(
+                                                onClick = { onResumeSession(session) },
+                                                modifier = Modifier.testTag("p6_hist_resume_${session.id}")
+                                            ) {
+                                                Text("Resume Workflow")
+                                            }
                                         }
                                     }
                                 }

@@ -63,6 +63,7 @@ import com.example.monitoring.common.SignalIntelligence
 import com.example.monitoring.wifi.WifiScanState
 import com.example.permissions.HanPermissionStatus
 import com.example.ui.components.CompactPermissionBanner
+import com.example.ui.components.ExpandableInfoCard
 import com.example.ui.components.FeedbackType
 import com.example.ui.components.HanCard
 import com.example.ui.components.HanCompanyFooter
@@ -242,12 +243,18 @@ fun WifiAnalyzerScreen(
                 }
             }
 
-            // Rule-Based Wi-Fi Signal Intelligence
+            // Rule-Based Wi-Fi Signal Intelligence (collapsed by default)
             item {
-                SignalIntelligenceCard(
-                    title = "Signal Quality Intelligence",
-                    insights = wifiInsights
-                )
+                ExpandableInfoCard(
+                    title = "Signal Intelligence",
+                    valueText = "${wifiInsights.size}",
+                    headerTestTag = "wifi_expand_intelligence"
+                ) {
+                    SignalIntelligenceCard(
+                        title = "Signal Quality Intelligence",
+                        insights = wifiInsights
+                    )
+                }
             }
 
             // Location / Nearby Wi-Fi Permission Banner — hidden immediately when granted
@@ -292,23 +299,12 @@ fun WifiAnalyzerScreen(
                     "DNS Servers" to snapshot.dnsServers.takeIf { it.isNotEmpty() }?.joinToString(", ")
                 ).filter { showUnavailableMetrics || it.second != null }
 
-                HanCard {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Router,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.secondary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Text(
-                            text = "Link Telemetry",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
+                ExpandableInfoCard(
+                    title = "Link Telemetry",
+                    valueText = snapshot.wifiLinkSpeedMbps?.let { "$it Mbps" },
+                    leadingIcon = Icons.Filled.Router,
+                    headerTestTag = "wifi_expand_link_telemetry"
+                ) {
                     rows.forEachIndexed { idx, (label, value) ->
                         if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         KeyValueMetricRow(label, value ?: unavailable)
@@ -316,21 +312,26 @@ fun WifiAnalyzerScreen(
                 }
             }
 
-            // Real-Time Wi-Fi Channel Interference Graph & Optimal Channel Recommendation
+            // Real-Time Wi-Fi Channel Interference Graph (collapsed by default)
             item {
-                WifiChannelInterferenceCard(
-                    snapshot = snapshot,
-                    onRefresh = onRefresh
-                )
+                ExpandableInfoCard(
+                    title = "Channel Interference",
+                    valueText = snapshot.wifiChannel?.let { "Ch $it" },
+                    headerTestTag = "wifi_expand_channel_interference"
+                ) {
+                    WifiChannelInterferenceCard(
+                        snapshot = snapshot,
+                        onRefresh = onRefresh
+                    )
+                }
             }
 
             item {
-                HanCard(modifier = Modifier.testTag("wifi_10m_fluctuation_card")) {
-                    Text(
-                        text = "Wi-Fi Signal Fluctuation (Last 10 Minutes)",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                ExpandableInfoCard(
+                    title = "Signal Fluctuation",
+                    valueText = "10 min",
+                    headerTestTag = "wifi_10m_fluctuation_card"
+                ) {
                     SignalFluctuation10MinChart(
                         points = signalHistory10Min,
                         nowMillis = effectiveNowMillis,
@@ -339,25 +340,37 @@ fun WifiAnalyzerScreen(
                 }
             }
 
-            // Persisted Room Wi-Fi Signal History & Statistics
+            // Persisted Room Wi-Fi Signal History & Statistics (collapsed by default)
             item {
-                SignalStatsAndHistoryCard(
+                ExpandableInfoCard(
                     title = "Wi-Fi History",
-                    subtitle = "",
-                    samples = persistedWifiSamples,
-                    stats = wifiStats,
-                    lineColor = MaterialTheme.colorScheme.secondary,
-                    minDbm = -95,
-                    maxDbm = -35
-                )
+                    valueText = "${persistedWifiSamples.size}",
+                    headerTestTag = "wifi_expand_history"
+                ) {
+                    SignalStatsAndHistoryCard(
+                        title = "Wi-Fi History",
+                        subtitle = "",
+                        samples = persistedWifiSamples,
+                        stats = wifiStats,
+                        lineColor = MaterialTheme.colorScheme.secondary,
+                        minDbm = -95,
+                        maxDbm = -35
+                    )
+                }
             }
 
-            // Optional Throttling-Aware Nearby Wi-Fi Scanner
+            // Optional Throttling-Aware Nearby Wi-Fi Scanner (collapsed by default)
             item {
-                WifiNearbyScanCard(
-                    scanState = wifiScanState,
-                    onRequestScan = onRequestWifiScan
-                )
+                ExpandableInfoCard(
+                    title = "Nearby Networks",
+                    valueText = wifiScanState.networks.takeIf { it.isNotEmpty() }?.size?.toString(),
+                    headerTestTag = "wifi_expand_nearby_scan"
+                ) {
+                    WifiNearbyScanCard(
+                        scanState = wifiScanState,
+                        onRequestScan = onRequestWifiScan
+                    )
+                }
             }
 
             item {

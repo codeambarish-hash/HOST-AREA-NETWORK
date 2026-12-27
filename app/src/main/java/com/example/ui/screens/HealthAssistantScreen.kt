@@ -48,6 +48,7 @@ import com.example.data.telemetry.NetworkSnapshot
 import com.example.health.HealthStatus
 import com.example.health.Phase9HealthUiState
 import com.example.ui.components.ContextualRecommendationCard
+import com.example.ui.components.ExpandableInfoCard
 import com.example.ui.components.HanCard
 import com.example.ui.components.HealthDimensionRow
 import com.example.ui.components.HealthScoreRing
@@ -145,15 +146,9 @@ fun HealthAssistantScreen(
                                         fontWeight = FontWeight.SemiBold
                                     )
                                     HealthScoreRing(score = score, status = status)
-                                    Text(
-                                        text = scoreResult?.summary
-                                            ?: "Tap Diagnose Network to evaluate connectivity, DNS, latency, signal, and stability locally.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
                                     state.lastDiagnosedMillis?.let {
                                         Text(
-                                            text = "Last diagnosed: ${timeFmt.format(Date(it))}",
+                                            text = timeFmt.format(Date(it)),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -201,23 +196,15 @@ fun HealthAssistantScreen(
 
                         state.scoreResult?.let { sr ->
                             item {
-                                HanCard(modifier = Modifier.testTag("health_dimensions_card")) {
-                                    Text(
-                                        text = "Dimension Breakdown",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    Spacer(Modifier.height(4.dp))
-                                    Text(
-                                        text = "100% local & API-key-free. Unavailable metrics are excluded rather than marked failed.",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Spacer(Modifier.height(10.dp))
+                                ExpandableInfoCard(
+                                    title = "Dimension Breakdown",
+                                    valueText = "${sr.dimensions.size}",
+                                    headerTestTag = "health_dimensions_card"
+                                ) {
                                     sr.dimensions.forEachIndexed { idx, dim ->
                                         HealthDimensionRow(dim)
                                         if (idx < sr.dimensions.lastIndex) {
-                                            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                                            HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
                                         }
                                     }
                                 }
@@ -226,15 +213,15 @@ fun HealthAssistantScreen(
 
                         if (state.recommendations.isNotEmpty()) {
                             item {
-                                Text(
-                                    text = "Smart Recommendations",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.padding(top = 4.dp)
-                                )
-                            }
-                            items(state.recommendations, key = { it.id }) { rec ->
-                                ContextualRecommendationCard(rec)
+                                ExpandableInfoCard(
+                                    title = "Recommendations",
+                                    valueText = "${state.recommendations.size}",
+                                    headerTestTag = "health_expand_recommendations"
+                                ) {
+                                    state.recommendations.forEach { rec ->
+                                        ContextualRecommendationCard(rec)
+                                    }
+                                }
                             }
                         }
                     }
@@ -255,14 +242,9 @@ fun HealthAssistantScreen(
                                             tint = MaterialTheme.colorScheme.primary
                                         )
                                         Text(
-                                            text = "No Active Problems Detected",
+                                            text = "No Active Issues",
                                             style = MaterialTheme.typography.titleSmall,
                                             fontWeight = FontWeight.SemiBold
-                                        )
-                                        Text(
-                                            text = "Run Diagnose Network to verify live internet, DNS, signal, latency, and stability.",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                         Button(
                                             onClick = onRunDiagnosis,
@@ -321,12 +303,6 @@ fun HealthAssistantScreen(
                                         fontWeight = FontWeight.SemiBold
                                     )
                                 }
-                                Spacer(Modifier.height(8.dp))
-                                Text(
-                                    text = st.summary,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
                                 Spacer(Modifier.height(10.dp))
                                 KeyValueMetricRow(
                                     "Connection Stability",
@@ -345,13 +321,11 @@ fun HealthAssistantScreen(
                         }
 
                         item {
-                            HanCard(modifier = Modifier.testTag("stability_consistency_card")) {
-                                Text(
-                                    text = "Latency & Signal Consistency",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Spacer(Modifier.height(8.dp))
+                            ExpandableInfoCard(
+                                title = "Latency & Signal Consistency",
+                                valueText = st.latencyConsistencyLabel,
+                                headerTestTag = "stability_consistency_card"
+                            ) {
                                 KeyValueMetricRow(
                                     "Mean Latency",
                                     st.meanLatencyMs?.let { "${String.format(Locale.US, "%.0f", it)} ms" } ?: "Unavailable"
@@ -361,7 +335,7 @@ fun HealthAssistantScreen(
                                     st.latencyStdDevMs?.let { "${String.format(Locale.US, "%.1f", it)} ms" } ?: "Need 2+ samples"
                                 )
                                 KeyValueMetricRow("Latency Consistency", st.latencyConsistencyLabel)
-                                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                                HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
                                 KeyValueMetricRow(
                                     "Signal Range (dBm)",
                                     if (st.signalMinDbm != null && st.signalMaxDbm != null) {
@@ -394,18 +368,12 @@ fun HealthAssistantScreen(
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.primary
                                     )
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "Diagnostic Report History",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                        Text(
-                                            text = "Select any 2 reports to compare side-by-side.",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
+                                    Text(
+                                        text = "Report History (${state.reports.size})",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.weight(1f)
+                                    )
                                     if (state.reports.isNotEmpty()) {
                                         OutlinedButton(
                                             onClick = { showClearConfirm = true },
@@ -439,14 +407,9 @@ fun HealthAssistantScreen(
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                         Text(
-                                            text = "No Saved Reports Yet",
+                                            text = "No Saved Reports",
                                             style = MaterialTheme.typography.titleSmall,
                                             fontWeight = FontWeight.SemiBold
-                                        )
-                                        Text(
-                                            text = "Run Diagnose Network to save your first local health report.",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                 }

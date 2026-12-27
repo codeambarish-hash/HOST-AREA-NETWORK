@@ -56,6 +56,8 @@ import com.example.production.AuditStatus
 import com.example.production.Phase10ProductionUiState
 import com.example.production.RetentionSettings
 import com.example.production.RetentionWindow
+import com.example.ui.components.ExpandableInfoCard
+import com.example.ui.components.ExpandableRow
 import com.example.ui.components.HanCard
 import com.example.ui.components.KeyValueMetricRow
 import java.text.SimpleDateFormat
@@ -167,29 +169,19 @@ fun ProductionReadinessScreen(
                         }
 
                         items(state.securityChecks, key = { it.id }) { check ->
-                            HanCard(modifier = Modifier.testTag("security_check_${check.id}")) {
-                                Row(
-                                    verticalAlignment = Alignment.Top,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = if (check.passed) Icons.Filled.CheckCircle else Icons.Filled.Warning,
-                                        contentDescription = null,
-                                        tint = if (check.passed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
-                                    )
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = check.title,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                        Text(
-                                            text = check.detail,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
+                            ExpandableInfoCard(
+                                title = check.title,
+                                valueText = if (check.passed) "Pass" else "Check",
+                                valueColor = if (check.passed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                                leadingIcon = if (check.passed) Icons.Filled.CheckCircle else Icons.Filled.Warning,
+                                leadingIconTint = if (check.passed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                                headerTestTag = "security_check_${check.id}"
+                            ) {
+                                Text(
+                                    text = check.detail,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
                         }
 
@@ -200,18 +192,12 @@ fun ProductionReadinessScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "Redact identifiers on export",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.Medium
-                                        )
-                                        Text(
-                                            text = "Masks IP addresses and MAC/BSSID values when exporting diagnostic reports.",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
+                                    Text(
+                                        text = "Redact identifiers on export",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium,
+                                        modifier = Modifier.weight(1f)
+                                    )
                                     Switch(
                                         checked = state.retentionSettings.redactIdentifiersOnExport,
                                         onCheckedChange = { checked ->
@@ -257,12 +243,18 @@ fun ProductionReadinessScreen(
                                 KeyValueMetricRow("Background Interval", "${bat.recommendedBackgroundSec}s")
                                 KeyValueMetricRow("Periodic Check", "${bat.recommendedWorkIntervalMin}m")
                                 Spacer(Modifier.height(6.dp))
-                                Text(
-                                    text = bat.explanation,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Spacer(Modifier.height(10.dp))
+                                ExpandableRow(
+                                    title = "Policy Details",
+                                    valueText = bat.modeLabel,
+                                    testTag = "battery_policy_details_expand"
+                                ) {
+                                    Text(
+                                        text = bat.explanation,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Spacer(Modifier.height(6.dp))
                                 Button(
                                     onClick = onApplyRecommendedBatteryIntervals,
                                     modifier = Modifier
@@ -282,18 +274,12 @@ fun ProductionReadinessScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "Adaptive battery throttling",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.Medium
-                                        )
-                                        Text(
-                                            text = "Automatically stretch recommended intervals when battery is low or Battery Saver is on.",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
+                                    Text(
+                                        text = "Adaptive battery throttling",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium,
+                                        modifier = Modifier.weight(1f)
+                                    )
                                     Switch(
                                         checked = state.retentionSettings.adaptiveBatteryEnabled,
                                         onCheckedChange = { checked ->
@@ -308,18 +294,12 @@ fun ProductionReadinessScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "Pause heavy probes on low battery",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.Medium
-                                        )
-                                        Text(
-                                            text = "Avoids intensive active probes when unplugged below 15%.",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
+                                    Text(
+                                        text = "Pause heavy probes on low battery",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium,
+                                        modifier = Modifier.weight(1f)
+                                    )
                                     Switch(
                                         checked = state.retentionSettings.pauseHeavyProbesOnLowBattery,
                                         onCheckedChange = { checked ->
@@ -377,18 +357,12 @@ fun ProductionReadinessScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "Auto-cleanup expired rows",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.Medium
-                                        )
-                                        Text(
-                                            text = "When off, HAN never removes history without your confirmation.",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
+                                    Text(
+                                        text = "Auto-cleanup expired rows",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium,
+                                        modifier = Modifier.weight(1f)
+                                    )
                                     Switch(
                                         checked = state.retentionSettings.autoCleanupEnabled,
                                         onCheckedChange = { checked ->
@@ -429,13 +403,11 @@ fun ProductionReadinessScreen(
                         }
 
                         item {
-                            HanCard(modifier = Modifier.testTag("db_integrity_card")) {
-                                Text(
-                                    text = "Room Database Consistency (v10)",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Spacer(Modifier.height(6.dp))
+                            ExpandableInfoCard(
+                                title = "Database Stats",
+                                valueText = "${db.totalRows} rows",
+                                headerTestTag = "db_integrity_card"
+                            ) {
                                 KeyValueMetricRow("Integrity Status", db.integrityMessage)
                                 KeyValueMetricRow("Total Tracked Rows", "${db.totalRows}")
                                 db.lastCleanupMillis?.let {
@@ -481,17 +453,17 @@ fun ProductionReadinessScreen(
                                 KeyValueMetricRow("Architecture", "Local-first • API-key-free • Offline Room v10")
                                 KeyValueMetricRow("Platform Scope", "Android (Kotlin & Jetpack Compose)")
                                 HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-                                Text(
-                                    text = "Open-Source Libraries",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    text = "AndroidX Core, Lifecycle, Navigation Compose, Jetpack Compose Material 3, Room, DataStore, WorkManager, Kotlin Coroutines (Apache 2.0).",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                ExpandableRow(
+                                    title = "Open-Source Licenses",
+                                    valueText = "Apache 2.0",
+                                    testTag = "about_licenses_expand"
+                                ) {
+                                    Text(
+                                        text = "AndroidX Core, Lifecycle, Navigation Compose, Jetpack Compose Material 3, Room, DataStore, WorkManager, Kotlin Coroutines (Apache 2.0).",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
 
@@ -531,38 +503,19 @@ fun ProductionReadinessScreen(
                                     Icons.Filled.Error
                                 )
                             }
-                            HanCard(modifier = Modifier.testTag("audit_entry_${entry.phase.replace(" ", "_").lowercase(Locale.US)}")) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Icon(icon, contentDescription = null, tint = fg)
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "${entry.phase}: ${entry.feature}",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                        Text(
-                                            text = entry.note,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    Surface(
-                                        shape = RoundedCornerShape(6.dp),
-                                        color = bg
-                                    ) {
-                                        Text(
-                                            text = entry.status.label,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = fg,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                        )
-                                    }
-                                }
+                            ExpandableInfoCard(
+                                title = "${entry.phase}: ${entry.feature}",
+                                valueText = entry.status.label,
+                                valueColor = fg,
+                                leadingIcon = icon,
+                                leadingIconTint = fg,
+                                headerTestTag = "audit_entry_${entry.phase.replace(" ", "_").lowercase(Locale.US)}"
+                            ) {
+                                Text(
+                                    text = entry.note,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
                         }
                     }

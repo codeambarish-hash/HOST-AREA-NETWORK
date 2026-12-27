@@ -62,6 +62,7 @@ import com.example.monitoring.common.SignalIntelligence
 import com.example.permissions.HanPermissionStatus
 import com.example.ui.components.CompactPermissionBanner
 import com.example.ui.components.DualSimSubscriptionsCard
+import com.example.ui.components.ExpandableInfoCard
 import com.example.ui.components.FeedbackType
 import com.example.ui.components.HanCard
 import com.example.ui.components.HanCompanyFooter
@@ -227,18 +228,30 @@ fun MobileSignalScreen(
                 }
             }
 
-            // Rule-Based Cellular Signal Intelligence
+            // Rule-Based Cellular Signal Intelligence (collapsed by default)
             item {
-                SignalIntelligenceCard(
-                    title = "Signal Quality Intelligence",
-                    insights = cellularInsights
-                )
+                ExpandableInfoCard(
+                    title = "Signal Intelligence",
+                    valueText = "${cellularInsights.size}",
+                    headerTestTag = "mobile_expand_intelligence"
+                ) {
+                    SignalIntelligenceCard(
+                        title = "Signal Quality Intelligence",
+                        insights = cellularInsights
+                    )
+                }
             }
 
-            // Privacy-Safe Dual-SIM Active Subscriptions Card
+            // Privacy-Safe Dual-SIM Active Subscriptions (collapsed by default)
             if (snapshot.activeSimSubscriptions.isNotEmpty()) {
                 item {
-                    DualSimSubscriptionsCard(subscriptions = snapshot.activeSimSubscriptions)
+                    ExpandableInfoCard(
+                        title = "SIM Subscriptions",
+                        valueText = "${snapshot.activeSimSubscriptions.size}",
+                        headerTestTag = "mobile_expand_sims"
+                    ) {
+                        DualSimSubscriptionsCard(subscriptions = snapshot.activeSimSubscriptions)
+                    }
                 }
             }
 
@@ -277,23 +290,12 @@ fun MobileSignalScreen(
                     "Metered Connection" to if (snapshot.isMetered) "Yes" else "No"
                 ).filter { showUnavailableMetrics || it.second != null }
 
-                HanCard {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.CellTower,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.secondary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Text(
-                            text = "Subscription & Generic Signal",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
+                ExpandableInfoCard(
+                    title = "Subscription & Signal",
+                    valueText = snapshot.cellularCarrier ?: snapshot.cellularType,
+                    leadingIcon = Icons.Filled.CellTower,
+                    headerTestTag = "mobile_expand_subscription"
+                ) {
                     generalRows.forEachIndexed { idx, (label, value) ->
                         if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         KeyValueMetricRow(label, value ?: unavailable)
@@ -301,14 +303,13 @@ fun MobileSignalScreen(
                 }
             }
 
-            // 10-Minute Cellular Signal Fluctuation Graph
+            // 10-Minute Cellular Signal Fluctuation Graph (collapsed by default)
             item {
-                HanCard(modifier = Modifier.testTag("mobile_10m_fluctuation_card")) {
-                    Text(
-                        text = "Cellular Signal Fluctuation (Last 10 Minutes)",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                ExpandableInfoCard(
+                    title = "Signal Fluctuation",
+                    valueText = "10 min",
+                    headerTestTag = "mobile_10m_fluctuation_card"
+                ) {
                     SignalFluctuation10MinChart(
                         points = signalHistory10Min,
                         nowMillis = effectiveNowMillis,
@@ -317,17 +318,23 @@ fun MobileSignalScreen(
                 }
             }
 
-            // Persisted Room Cellular Signal History & Statistics
+            // Persisted Room Cellular Signal History & Statistics (collapsed by default)
             item {
-                SignalStatsAndHistoryCard(
+                ExpandableInfoCard(
                     title = "Cellular History",
-                    subtitle = "",
-                    samples = persistedCellularSamples,
-                    stats = cellularStats,
-                    lineColor = MaterialTheme.colorScheme.secondary,
-                    minDbm = -120,
-                    maxDbm = -60
-                )
+                    valueText = "${persistedCellularSamples.size}",
+                    headerTestTag = "mobile_expand_history"
+                ) {
+                    SignalStatsAndHistoryCard(
+                        title = "Cellular History",
+                        subtitle = "",
+                        samples = persistedCellularSamples,
+                        stats = cellularStats,
+                        lineColor = MaterialTheme.colorScheme.secondary,
+                        minDbm = -120,
+                        maxDbm = -60
+                    )
+                }
             }
 
             // Adaptive Technology-Specific Metric Cards (strictly by active/exposed radio)
@@ -341,18 +348,18 @@ fun MobileSignalScreen(
 
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (hasNr) {
-                        HanCard(modifier = Modifier.testTag("mobile_5g_nr_metrics_card")) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("5G NR Signal Metrics", style = MaterialTheme.typography.titleMedium)
+                        ExpandableInfoCard(
+                            title = "5G NR Metrics",
+                            valueText = snapshot.nrSsRsrpDbm?.let { "$it dBm" },
+                            trailingBadge = {
                                 StatusPillBadge(
                                     label = snapshot.cellularGeneration.label,
-                                    quality = SignalIntelligence.classifyRsrp(snapshot.nrSsRsrpDbm)
+                                    quality = SignalIntelligence.classifyRsrp(snapshot.nrSsRsrpDbm),
+                                    showIcon = false
                                 )
-                            }
+                            },
+                            headerTestTag = "mobile_5g_nr_metrics_card"
+                        ) {
                             val nrTiles = listOf(
                                 Triple("SS-RSRP", snapshot.nrSsRsrpDbm?.let { "$it dBm" } ?: unavailable, SignalIntelligence.classifyRsrp(snapshot.nrSsRsrpDbm)),
                                 Triple("SS-RSRQ", snapshot.nrSsRsrqDb?.let { "$it dB" } ?: unavailable, SignalIntelligence.classifyRsrq(snapshot.nrSsRsrqDb)),
@@ -364,18 +371,18 @@ fun MobileSignalScreen(
                     }
 
                     if (hasLte) {
-                        HanCard(modifier = Modifier.testTag("mobile_lte_metrics_card")) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("4G LTE Signal Metrics", style = MaterialTheme.typography.titleMedium)
+                        ExpandableInfoCard(
+                            title = "4G LTE Metrics",
+                            valueText = snapshot.lteRsrpDbm?.let { "$it dBm" },
+                            trailingBadge = {
                                 StatusPillBadge(
-                                    label = if (snapshot.cellularGeneration == CellularGeneration.GEN_5G_NSA) "LTE Anchor" else "LTE",
-                                    quality = SignalIntelligence.classifyRsrp(snapshot.lteRsrpDbm)
+                                    label = if (snapshot.cellularGeneration == CellularGeneration.GEN_5G_NSA) "Anchor" else "LTE",
+                                    quality = SignalIntelligence.classifyRsrp(snapshot.lteRsrpDbm),
+                                    showIcon = false
                                 )
-                            }
+                            },
+                            headerTestTag = "mobile_lte_metrics_card"
+                        ) {
                             val lteTiles = listOf(
                                 Triple("RSRP", snapshot.lteRsrpDbm?.let { "$it dBm" } ?: unavailable, SignalIntelligence.classifyRsrp(snapshot.lteRsrpDbm)),
                                 Triple("RSRQ", snapshot.lteRsrqDb?.let { "$it dB" } ?: unavailable, SignalIntelligence.classifyRsrq(snapshot.lteRsrqDb)),
@@ -389,8 +396,11 @@ fun MobileSignalScreen(
                     }
 
                     if (hasWcdma) {
-                        HanCard(modifier = Modifier.testTag("mobile_3g_metrics_card")) {
-                            Text("3G WCDMA Signal Metrics", style = MaterialTheme.typography.titleMedium)
+                        ExpandableInfoCard(
+                            title = "3G WCDMA Metrics",
+                            valueText = snapshot.wcdmaDbm?.let { "$it dBm" },
+                            headerTestTag = "mobile_3g_metrics_card"
+                        ) {
                             val tiles = listOf(
                                 Triple("RSCP / dBm", snapshot.wcdmaDbm?.let { "$it dBm" } ?: unavailable, SignalIntelligence.classifyLegacyCellularDbm(snapshot.wcdmaDbm)),
                                 Triple("ASU", snapshot.wcdmaAsu?.toString() ?: unavailable, SignalQuality.UNAVAILABLE),
@@ -402,8 +412,11 @@ fun MobileSignalScreen(
                     }
 
                     if (hasGsm) {
-                        HanCard(modifier = Modifier.testTag("mobile_2g_metrics_card")) {
-                            Text("2G GSM Signal Metrics", style = MaterialTheme.typography.titleMedium)
+                        ExpandableInfoCard(
+                            title = "2G GSM Metrics",
+                            valueText = snapshot.gsmDbm?.let { "$it dBm" },
+                            headerTestTag = "mobile_2g_metrics_card"
+                        ) {
                             val tiles = listOf(
                                 Triple("RSSI", snapshot.gsmDbm?.let { "$it dBm" } ?: unavailable, SignalIntelligence.classifyLegacyCellularDbm(snapshot.gsmDbm)),
                                 Triple("ASU", snapshot.gsmAsu?.toString() ?: unavailable, SignalQuality.UNAVAILABLE),

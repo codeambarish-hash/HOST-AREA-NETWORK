@@ -65,7 +65,10 @@ import com.example.mapping.LocationNodeCategory
 import com.example.mapping.Phase5UiState
 import com.example.mapping.SignalHeatmapEngine
 import com.example.ui.components.AddOrEditHierarchicalLocationSheet
+import com.example.ui.components.CompactDetailRow
 import com.example.ui.components.DeleteHierarchicalLocationDialog
+import com.example.ui.components.ExpandableInfoCard
+import com.example.ui.components.ExpandableRow
 import com.example.ui.components.HanCard
 import com.example.ui.components.HanMetricTile
 import com.example.ui.components.formatTimestamp
@@ -270,14 +273,9 @@ fun LocationIntelligenceScreen(
                             item {
                                 HanCard {
                                     Text(
-                                        text = "No hierarchical locations yet",
+                                        text = "No locations yet",
                                         style = MaterialTheme.typography.titleMedium,
                                         color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = "Organize places like My Home → Ground Floor → Living Room. GPS is strictly optional.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
@@ -335,37 +333,38 @@ fun LocationIntelligenceScreen(
                                         }
                                     }
 
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.End,
-                                        verticalAlignment = Alignment.CenterVertically
+                                    ExpandableRow(
+                                        title = "Details",
+                                        valueText = if (node.measurementCount > 0) "${node.measurementCount}" else "New",
+                                        testTag = "p5_expand_loc_${node.location.id}"
                                     ) {
-                                        Text(
-                                            text = node.lastMeasuredAt?.let { "Last: ${formatTimestamp(it)}" } ?: "Not measured yet",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        IconButton(
-                                            onClick = {
-                                                editingLocation = node.location
-                                                initialParentId = node.location.parentLocationId
-                                                showLocationSheet = true
-                                            },
-                                            modifier = Modifier.testTag("p5_edit_loc_${node.location.id}")
+                                        CompactDetailRow("Last Measured", node.lastMeasuredAt?.let { formatTimestamp(it) } ?: "Never")
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.End,
+                                            verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Icon(Icons.Filled.Edit, contentDescription = "Edit location", modifier = Modifier.size(18.dp))
-                                        }
-                                        IconButton(
-                                            onClick = { pendingDelete = node.location to node.measurementCount },
-                                            modifier = Modifier.testTag("p5_delete_loc_${node.location.id}")
-                                        ) {
-                                            Icon(
-                                                Icons.Filled.Delete,
-                                                contentDescription = "Delete location",
-                                                tint = MaterialTheme.colorScheme.error,
-                                                modifier = Modifier.size(18.dp)
-                                            )
+                                            IconButton(
+                                                onClick = {
+                                                    editingLocation = node.location
+                                                    initialParentId = node.location.parentLocationId
+                                                    showLocationSheet = true
+                                                },
+                                                modifier = Modifier.testTag("p5_edit_loc_${node.location.id}")
+                                            ) {
+                                                Icon(Icons.Filled.Edit, contentDescription = "Edit location", modifier = Modifier.size(18.dp))
+                                            }
+                                            IconButton(
+                                                onClick = { pendingDelete = node.location to node.measurementCount },
+                                                modifier = Modifier.testTag("p5_delete_loc_${node.location.id}")
+                                            ) {
+                                                Icon(
+                                                    Icons.Filled.Delete,
+                                                    contentDescription = "Delete location",
+                                                    tint = MaterialTheme.colorScheme.error,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -383,14 +382,7 @@ fun LocationIntelligenceScreen(
                                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
                                         Icon(Icons.Filled.Insights, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                        Column {
-                                            Text("No location insights yet", style = MaterialTheme.typography.titleMedium)
-                                            Text(
-                                                "Add saved locations and capture real measurements to see ranked insights and comparisons.",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
+                                        Text("No insights yet", style = MaterialTheme.typography.titleMedium)
                                     }
                                 }
                             }
@@ -401,31 +393,15 @@ fun LocationIntelligenceScreen(
                                 } else {
                                     MaterialTheme.colorScheme.outlineVariant
                                 }
-                                HanCard(borderColor = border) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = item.title,
-                                                style = MaterialTheme.typography.titleSmall,
-                                                color = MaterialTheme.colorScheme.onSurface
-                                            )
-                                            item.locationName?.let { locName ->
-                                                Text(
-                                                    text = locName,
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.primary
-                                                )
-                                            }
-                                        }
-                                        Text(
-                                            text = item.metricValue,
-                                            style = HanMonoStyles.Medium,
-                                            color = if (item.isWarning) HanThemeExtras.semanticColors.warning else MaterialTheme.colorScheme.onSurface
-                                        )
+                                ExpandableInfoCard(
+                                    title = item.title,
+                                    valueText = item.metricValue,
+                                    valueColor = if (item.isWarning) HanThemeExtras.semanticColors.warning else MaterialTheme.colorScheme.onSurface,
+                                    borderColor = border,
+                                    headerTestTag = "p5_insight_${item.id}"
+                                ) {
+                                    item.locationName?.let { locName ->
+                                        CompactDetailRow("Location", locName)
                                     }
                                     Text(
                                         text = item.detail,
@@ -439,12 +415,11 @@ fun LocationIntelligenceScreen(
                         // Pairwise Compatible Comparison
                         if (state.savedLocations.size >= 2) {
                             item {
-                                HanCard {
-                                    Text(
-                                        text = "Compare Two Locations",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
+                                ExpandableInfoCard(
+                                    title = "Compare Locations",
+                                    valueText = compareTransport.label,
+                                    headerTestTag = "p5_compare_expand"
+                                ) {
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         HeatmapTransportFilter.entries.forEach { tf ->
                                             FilterChip(
@@ -590,12 +565,7 @@ fun LocationIntelligenceScreen(
                         if (filteredHistory.isEmpty()) {
                             item {
                                 HanCard {
-                                    Text("No location measurements recorded", style = MaterialTheme.typography.titleMedium)
-                                    Text(
-                                        "Tap the speedometer icon next to any location in Hierarchy or on a Floor Plan marker to log a real measurement.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                                    Text("No measurements recorded", style = MaterialTheme.typography.titleMedium)
                                 }
                             }
                         } else {
@@ -653,18 +623,12 @@ private fun LocationHistoryRecordCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = locationName,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = "${record.networkType} • ${formatTimestamp(record.measurementTimestamp)} • ${record.measurementMethod}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            Text(
+                text = locationName,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f)
+            )
             IconButton(
                 onClick = onDelete,
                 modifier = Modifier.testTag("p5_delete_record_${record.id}")
@@ -688,32 +652,24 @@ private fun LocationHistoryRecordCard(
             record.probeFailureRate?.let { add("Probe Fail" to String.format(Locale.US, "%.1f%%", it)) }
         }
 
-        if (metrics.isNotEmpty()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+        ExpandableRow(
+            title = "Details",
+            valueText = record.networkType,
+            testTag = "p5_expand_record_${record.id}"
+        ) {
+            CompactDetailRow("Time", formatTimestamp(record.measurementTimestamp))
+            CompactDetailRow("Method", record.measurementMethod)
+            if (metrics.isNotEmpty()) {
                 metrics.forEach { (label, valStr) ->
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                    ) {
-                        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
-                            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(valStr, style = HanMonoStyles.Small, color = MaterialTheme.colorScheme.onSurface)
-                        }
-                    }
+                    CompactDetailRow(label, valStr)
                 }
+            } else {
+                Text(
+                    text = "Signal unavailable",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
-        } else {
-            Text(
-                text = "Signal metrics unavailable at capture time.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
         }
     }
 }
