@@ -649,7 +649,6 @@ fun HanCompanyFooter(
         Text(text = "HAN", style = footerStyle, color = footerColor)
         Text(text = "Developed by AMBARISH", style = footerStyle, color = footerColor)
         Text(text = "INVICTUS Technology Ltd Pvt", style = footerStyle, color = footerColor)
-        Text(text = "Madurai (MDU)", style = footerStyle, color = footerColor)
     }
 }
 
