@@ -59,6 +59,8 @@ import com.example.monitoring.cellular.CellularGeneration
 import com.example.monitoring.cellular.CellularMetricsParser
 import com.example.monitoring.common.SignalHistoryStatsCalculator
 import com.example.monitoring.common.SignalIntelligence
+import com.example.permissions.HanPermissionStatus
+import com.example.ui.components.CompactPermissionBanner
 import com.example.ui.components.DualSimSubscriptionsCard
 import com.example.ui.components.FeedbackType
 import com.example.ui.components.HanCard
@@ -206,18 +208,8 @@ fun MobileSignalScreen(
                     ) {
                         Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Refresh Cellular Signal")
+                        Text("Refresh")
                     }
-                    Text(
-                        text = snapshot.cellularState.explanation,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = "Source: ${snapshot.cellularSource.label} • Updated ${formatTimestamp(snapshot.timestampMillis)}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
 
                     OutlinedButton(
                         onClick = onSaveSnapshot,
@@ -250,74 +242,25 @@ fun MobileSignalScreen(
                 }
             }
 
-            if (!snapshot.hasPhoneStatePermission || snapshot.cellularState == CellularRadioState.PERMISSION_DENIED) {
-                item {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.PermPhoneMsg,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.secondary
-                                )
-                                Text(
-                                    text = "Inspect Cellular Network & Cell Metrics",
-                                    style = MaterialTheme.typography.titleMedium
-                                )
-                            }
-                            Text(
-                                text = "Android requires Phone State (and Location for registered CellInfo) to inspect LTE RSRP, 5G NR SS-RSRP, and radio generation. HAN never reads phone numbers or SIM IDs.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+            item {
+                val missingPhone = !snapshot.hasPhoneStatePermission ||
+                    snapshot.cellularState == CellularRadioState.PERMISSION_DENIED
+                CompactPermissionBanner(
+                    status = if (missingPhone) HanPermissionStatus.NOT_GRANTED else HanPermissionStatus.GRANTED,
+                    title = "Phone Permission Required",
+                    actionLabel = "Enable",
+                    icon = Icons.Filled.PermPhoneMsg,
+                    testTag = "mobile_phone_permission_banner",
+                    buttonTestTag = "grant_cellular_permission_button",
+                    onAction = {
+                        permissionLauncher.launch(
+                            arrayOf(
+                                Manifest.permission.READ_PHONE_STATE,
+                                Manifest.permission.ACCESS_FINE_LOCATION
                             )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(
-                                    onClick = {
-                                        permissionLauncher.launch(
-                                            arrayOf(
-                                                Manifest.permission.READ_PHONE_STATE,
-                                                Manifest.permission.ACCESS_FINE_LOCATION
-                                            )
-                                        )
-                                    },
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = MaterialTheme.colorScheme.secondary,
-                                        contentColor = MaterialTheme.colorScheme.onSecondary
-                                    ),
-                                    modifier = Modifier
-                                        .height(48.dp)
-                                        .testTag("grant_cellular_permission_button")
-                                ) {
-                                    Text("Grant Permission")
-                                }
-                                TextButton(
-                                    onClick = {
-                                        val intent = Intent(
-                                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                            Uri.fromParts("package", context.packageName, null)
-                                        )
-                                        context.startActivity(intent)
-                                    },
-                                    modifier = Modifier.height(48.dp)
-                                ) {
-                                    Text("App Settings")
-                                }
-                            }
-                        }
+                        )
                     }
-                }
+                )
             }
 
             // General Cellular Info
@@ -377,8 +320,8 @@ fun MobileSignalScreen(
             // Persisted Room Cellular Signal History & Statistics
             item {
                 SignalStatsAndHistoryCard(
-                    title = "Saved Cellular Signal History",
-                    subtitle = "Aggregated 30s RSRP / dBm samples stored offline in Room",
+                    title = "Cellular History",
+                    subtitle = "",
                     samples = persistedCellularSamples,
                     stats = cellularStats,
                     lineColor = MaterialTheme.colorScheme.secondary,
@@ -410,11 +353,6 @@ fun MobileSignalScreen(
                                     quality = SignalIntelligence.classifyRsrp(snapshot.nrSsRsrpDbm)
                                 )
                             }
-                            Text(
-                                text = "Reported strictly when exposed by the modem. A 5G icon alone does not guarantee NR cell metrics.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
                             val nrTiles = listOf(
                                 Triple("SS-RSRP", snapshot.nrSsRsrpDbm?.let { "$it dBm" } ?: unavailable, SignalIntelligence.classifyRsrp(snapshot.nrSsRsrpDbm)),
                                 Triple("SS-RSRQ", snapshot.nrSsRsrqDb?.let { "$it dB" } ?: unavailable, SignalIntelligence.classifyRsrq(snapshot.nrSsRsrqDb)),
@@ -478,9 +416,9 @@ fun MobileSignalScreen(
 
                     if (!hasNr && !hasLte && !hasWcdma && !hasGsm) {
                         HanCard {
-                            Text("Technology-Specific Radio Metrics", style = MaterialTheme.typography.titleMedium)
+                            Text("Radio Metrics", style = MaterialTheme.typography.titleMedium)
                             Text(
-                                text = "No technology-specific LTE, 5G NR, 3G, or 2G cell metrics are exposed on this device.",
+                                text = "Unavailable",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

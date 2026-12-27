@@ -116,6 +116,8 @@ import com.example.overlay.OverlayPermissionStatus
 import com.example.overlay.OverlayPreferences
 import com.example.overlay.OverlayStateResolver
 import com.example.overlay.OverlayUiSnapshot
+import com.example.permissions.HanPermissionManager
+import com.example.permissions.HanPermissionSnapshot
 import com.example.service.NetworkMonitoringService
 import com.example.data.telemetry.AndroidNetworkMonitor
 import com.example.data.telemetry.DefaultLiveMonitoringController
@@ -334,6 +336,11 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
     val phase1State: StateFlow<Phase1MonitoringState> = phase1Engine.state
     private val overlayPrefs = OverlayPreferences(application)
     val overlayState: StateFlow<OverlayUiSnapshot> = HanMonitoringHolder.overlayState
+
+    // Centralized lifecycle-aware Android permission snapshot
+    private val _permanentlyDeniedKeys = MutableStateFlow<Set<String>>(emptySet())
+    private val _permissionSnapshot = MutableStateFlow(HanPermissionManager.inspect(application))
+    val permissionSnapshot: StateFlow<HanPermissionSnapshot> = _permissionSnapshot.asStateFlow()
 
     val monitoringSessions: StateFlow<List<NetworkMonitoringSessionEntity>> =
         hanDatabase.networkMonitoringSessionDao().observeAll().stateIn(
@@ -1481,15 +1488,77 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
                 isOverlayVisible = false,
                 isUsingNotificationFallback = false
             )
-            feedbackManager.showInfo("Monitoring stopped")
+            feedbackManager.showInfo("Monitoring Stopped")
         }
     }
 
+    /**
+     * Refreshes EVERY Android permission state from the platform on resume or after
+     * a permission request completes, immediately hiding granted permission prompts.
+     */
+    fun refreshAllPermissions() {
+        val ctx = getApplication<Application>()
+        val previous = _permissionSnapshot.value
+        val current = HanPermissionManager.inspect(ctx, _permanentlyDeniedKeys.value)
+        // Clear any permanently-denied flag once the user actually grants that permission
+        val stillDenied = _permanentlyDeniedKeys.value.filterTo(mutableSetOf()) { key ->
+            when (key) {
+                HanPermissionManager.KEY_NOTIFICATIONS -> !current.notifications.isGranted
+                HanPermissionManager.KEY_LOCATION -> !current.location.isGranted
+                HanPermissionManager.KEY_PHONE_STATE -> !current.phoneState.isGranted
+                HanPermissionManager.KEY_NEARBY_WIFI -> !current.nearbyWifi.isGranted
+                else -> false
+            }
+        }
+        if (stillDenied != _permanentlyDeniedKeys.value) {
+            _permanentlyDeniedKeys.value = stillDenied
+        }
+        val finalSnapshot = HanPermissionManager.inspect(ctx, stillDenied)
+        _permissionSnapshot.value = finalSnapshot
+
+        // Immediately sync notification permission state for Phase 7 UI
+        _phase7UiOverrides.update { it.copy(hasPermission = finalSnapshot.notifications.isGranted) }
+
+        // Immediately sync Usage Access permission state for Phase 8 UI
+        val usageGranted = finalSnapshot.usageAccess.isGranted
+        if (previous.usageAccess.isGranted != usageGranted || usageGranted) {
+            _phase8UiOverrides.update { it.copy(isUsingExactStats = usageGranted) }
+            refreshPhase8AppUsageIfPermitted()
+        }
+
+        // Immediately refresh telemetry if Location, Phone State, or Nearby Wi-Fi changed
+        if (previous.location != finalSnapshot.location ||
+            previous.phoneState != finalSnapshot.phoneState ||
+            previous.nearbyWifi != finalSnapshot.nearbyWifi
+        ) {
+            refreshTelemetryNow(force = true)
+        }
+
+        // Sync overlay permission & foreground service state
+        refreshOverlayPermissionAndState()
+    }
+
+    fun markPermissionPermanentlyDenied(key: String) {
+        _permanentlyDeniedKeys.update { it + key }
+        _permissionSnapshot.value = HanPermissionManager.inspect(
+            getApplication(),
+            _permanentlyDeniedKeys.value
+        )
+    }
+
     fun refreshOverlayPermissionAndState() {
+        val ctx = getApplication<Application>()
+        val enabled = overlayPrefs.isOverlayEnabled()
+        val permission = OverlayStateResolver.checkPermission(ctx)
+        // Update overlay permission snapshot immediately on caller thread for instant UI hiding
+        HanMonitoringHolder.refreshOverlayState(
+            context = ctx,
+            isOverlayEnabled = enabled,
+            isOverlayVisible = HanMonitoringHolder.overlayState.value.isOverlayVisible &&
+                enabled && permission == OverlayPermissionStatus.GRANTED,
+            isUsingNotificationFallback = enabled && permission != OverlayPermissionStatus.GRANTED
+        )
         viewModelScope.launch(Dispatchers.IO) {
-            val ctx = getApplication<Application>()
-            val enabled = overlayPrefs.isOverlayEnabled()
-            val permission = OverlayStateResolver.checkPermission(ctx)
             if (enabled && permission == OverlayPermissionStatus.GRANTED) {
                 if (BackgroundMonitoringManager.isForegroundServiceRunning) {
                     runCatching { NetworkMonitoringService.refreshOverlay(ctx) }
@@ -1537,7 +1606,7 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
                         isOverlayVisible = HanMonitoringHolder.overlayState.value.isOverlayVisible,
                         isUsingNotificationFallback = false
                     )
-                    feedbackManager.showSuccess("Floating overlay enabled")
+                    feedbackManager.showSuccess("Overlay Enabled")
                 } else {
                     HanMonitoringHolder.refreshOverlayState(
                         context = ctx,
@@ -1545,7 +1614,7 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
                         isOverlayVisible = false,
                         isUsingNotificationFallback = true
                     )
-                    feedbackManager.showWarning("Overlay permission required")
+                    feedbackManager.showWarning("Overlay Permission Required")
                 }
             } else {
                 runCatching { NetworkMonitoringService.stopOverlay(ctx) }
@@ -1555,7 +1624,7 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
                     isOverlayVisible = false,
                     isUsingNotificationFallback = false
                 )
-                feedbackManager.showInfo("Floating overlay hidden")
+                feedbackManager.showInfo("Overlay Hidden")
             }
         }
     }
@@ -1564,7 +1633,7 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
         overlayPrefs.markDisclosureShown()
         val opened = OverlayStateResolver.openOverlayPermissionSettings(getApplication())
         if (!opened) {
-            feedbackManager.showError("Unable to open overlay settings")
+            feedbackManager.showError("Update Failed")
         }
     }
 
@@ -3023,6 +3092,11 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onNotificationPermissionChanged(granted: Boolean) {
         _phase7UiOverrides.update { it.copy(hasPermission = granted) }
+        _permissionSnapshot.value = HanPermissionManager.inspect(
+            getApplication(),
+            if (granted) _permanentlyDeniedKeys.value - HanPermissionManager.KEY_NOTIFICATIONS
+            else _permanentlyDeniedKeys.value
+        )
     }
 
     // ==================== Phase 8 Network Usage Analytics ====================

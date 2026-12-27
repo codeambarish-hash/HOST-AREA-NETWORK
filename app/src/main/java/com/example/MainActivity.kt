@@ -6,6 +6,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -266,7 +269,7 @@ private fun HanAppShell(
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_START -> viewModel.onAppVisibilityChanged(true)
-                Lifecycle.Event.ON_RESUME -> viewModel.refreshOverlayPermissionAndState()
+                Lifecycle.Event.ON_RESUME -> viewModel.refreshAllPermissions()
                 Lifecycle.Event.ON_STOP -> viewModel.onAppVisibilityChanged(false)
                 else -> Unit
             }
@@ -659,6 +662,10 @@ private fun HanAppShell(
                 NavHost(
                     navController = navController,
                     startDestination = HanRoutes.DASHBOARD,
+                    enterTransition = { fadeIn(animationSpec = tween(140)) },
+                    exitTransition = { fadeOut(animationSpec = tween(110)) },
+                    popEnterTransition = { fadeIn(animationSpec = tween(140)) },
+                    popExitTransition = { fadeOut(animationSpec = tween(110)) },
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(innerPadding)

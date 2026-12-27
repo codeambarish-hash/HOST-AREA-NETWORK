@@ -50,6 +50,8 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDateRangePickerState
+import com.example.permissions.HanPermissionStatus
+import com.example.ui.components.CompactPermissionBanner
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -840,31 +842,18 @@ private fun UsageAppsAndHistoryTab(
                 Spacer(modifier = Modifier.height(8.dp))
                 when (uiState.appUsageAvailability) {
                     AppUsageAvailability.PERMISSION_REQUIRED -> {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Filled.Security,
-                                contentDescription = "Permission required",
-                                tint = MaterialTheme.colorScheme.secondary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "Grant Usage Access in Android Settings to unlock exact NetworkStatsManager totals and per-app rankings. Core device-wide tracking works without it.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Button(
-                            onClick = onOpenUsageAccessSettings,
-                            modifier = Modifier.testTag("usage_open_access_settings")
-                        ) {
-                            Text("Open Usage Access Settings")
-                        }
+                        CompactPermissionBanner(
+                            status = HanPermissionStatus.NOT_GRANTED,
+                            title = "Usage Access Required",
+                            actionLabel = "Enable",
+                            testTag = "usage_permission_banner",
+                            buttonTestTag = "usage_open_access_settings",
+                            onAction = onOpenUsageAccessSettings
+                        )
                     }
                     AppUsageAvailability.UNSUPPORTED -> {
                         Text(
-                            text = "Per-app network statistics are restricted or unsupported on this device.",
+                            text = "Unsupported",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -872,7 +861,7 @@ private fun UsageAppsAndHistoryTab(
                     AppUsageAvailability.AVAILABLE -> {
                         if (uiState.appUsageEntries.isEmpty()) {
                             Text(
-                                text = "No per-app traffic reported for the selected period.",
+                                text = "No Data Yet",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -962,7 +951,7 @@ private fun UsageAppsAndHistoryTab(
             item {
                 HanCard(modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        text = "No recorded usage history yet. HAN records real TrafficStats deltas locally as you monitor your connection.",
+                        text = "No Usage Recorded",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

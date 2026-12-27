@@ -256,20 +256,15 @@ fun WifiChannelInterferenceCard(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
-                        text = "No ${selectedBand.label} networks detected",
+                        text = if (!snapshot.hasLocationPermission) {
+                            "Location Permission Required"
+                        } else if (!snapshot.isLocationServicesEnabled) {
+                            "Location Disabled"
+                        } else {
+                            "No ${selectedBand.label} Networks"
+                        },
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = if (!snapshot.hasLocationPermission) {
-                            "Grant Location permission above to scan real nearby Wi-Fi access points and visualize channel overlap."
-                        } else if (!snapshot.isLocationServicesEnabled) {
-                            "Turn on Location Services to let Android return nearby Wi-Fi scan results."
-                        } else {
-                            "Tap Refresh to run a live Wi-Fi channel scan. HAN never displays simulated access points."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }

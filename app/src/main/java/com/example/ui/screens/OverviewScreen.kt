@@ -295,31 +295,31 @@ fun OverviewScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Row(
+                                modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Info,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.secondary
-                                )
-                                Text(
-                                    text = "Welcome to HAN — Local-First Network Intelligence",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                            Text(
-                                text = "1. Passive live monitoring reads Android Wi-Fi & cellular telemetry without generating speed-test traffic.\n2. Active speed tests run only when you tap Start Speed Test or explicitly enable scheduled active monitoring.\n3. All places, measurements, and exports stay locally on this device.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Info,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.secondary
+                                    )
+                                    Text(
+                                        text = "HAN Local Network Monitor",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
                                 TextButton(
                                     onClick = onDismissOnboarding,
                                     modifier = Modifier.testTag("dismiss_onboarding_button")
                                 ) {
-                                    Text("Got it", color = MaterialTheme.colorScheme.secondary)
+                                    Text("Dismiss", color = MaterialTheme.colorScheme.secondary)
                                 }
                             }
                         }
@@ -525,18 +525,12 @@ fun OverviewScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Live Monitoring",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "Engine: ${phase1State.engineStatus.label} • Traffic: ${phase1State.activeSamplingIntervalMs / 1000L}s • Passive: ${monitoringConfig.passiveSignalIntervalSeconds}s",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        Text(
+                            text = "Live Monitoring",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f)
+                        )
                         Spacer(modifier = Modifier.width(8.dp))
                         StatusPillBadge(
                             label = monitoringState.label,
@@ -566,7 +560,7 @@ fun OverviewScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                text = "Last speed attempt failed: ${liveSnapshot.lastSpeedFailureReason} Previous actual speed metrics are preserved.",
+                                text = "Speed Test Failed",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = HanThemeExtras.semanticColors.onErrorContainer,
                                 modifier = Modifier.padding(10.dp)
@@ -843,27 +837,16 @@ fun OverviewScreen(
                             color = MaterialTheme.colorScheme.surfaceContainerLow,
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Column(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                Text(
-                                    text = activeInsight.title,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                activeInsight.recommendation?.let { rec ->
-                                    Text(
-                                        text = rec,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
+                            Text(
+                                text = activeInsight.title,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                            )
                         }
                     } else if (!snapshot.isOnline && !snapshot.wifiConnected) {
                         Text(
-                            text = "No active wireless signal detected. Connect to Wi-Fi or mobile data for live RF analysis.",
+                            text = "No Active Signal",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1061,18 +1044,11 @@ fun OverviewScreen(
                                 tint = MaterialTheme.colorScheme.secondary,
                                 modifier = Modifier.size(20.dp)
                             )
-                            Column {
-                                Text(
-                                    text = "Home Screen Widgets",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = "Add Mini, Monitor, Speed Test & Speedometer",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                            Text(
+                                text = "Home Screen Widgets",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
                         }
                         Icon(
                             imageVector = Icons.Filled.ChevronRight,
@@ -1116,18 +1092,11 @@ fun OverviewScreen(
             // 5. Rolling 10-Minute Signal Fluctuation Graph (Compose Canvas)
             item {
                 HanCard(modifier = Modifier.testTag("overview_live_signal_chart_card")) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = "Signal Fluctuation (Last 10 Minutes)",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = "Passive Android radio observations over a rolling 10-minute window",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    Text(
+                        text = "Signal Fluctuation (10 min)",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
                     SignalFluctuation10MinChart(
                         points = signalHistory10Min,
                         nowMillis = effectiveNowMillis
@@ -1143,18 +1112,12 @@ fun OverviewScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Active Speed-Test Results",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "Real HTTPS transfers • failed attempts mark gaps (never 0)",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        Text(
+                            text = "Active Speed-Test Results",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f)
+                        )
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             ChartLegendDot("Down", MaterialTheme.colorScheme.secondary)
                             ChartLegendDot("Up", HanThemeExtras.semanticColors.success)
@@ -1184,7 +1147,7 @@ fun OverviewScreen(
                     }
                     if (recentHistory.isEmpty()) {
                         Text(
-                            text = "No measurements saved yet. Run a speed test or tap Save Current Measurement to start building local evidence.",
+                            text = "No Measurements Yet",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

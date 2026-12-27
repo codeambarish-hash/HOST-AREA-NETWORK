@@ -61,6 +61,8 @@ import com.example.data.telemetry.classifyWifiRssi
 import com.example.monitoring.common.SignalHistoryStatsCalculator
 import com.example.monitoring.common.SignalIntelligence
 import com.example.monitoring.wifi.WifiScanState
+import com.example.permissions.HanPermissionStatus
+import com.example.ui.components.CompactPermissionBanner
 import com.example.ui.components.FeedbackType
 import com.example.ui.components.HanCard
 import com.example.ui.components.HanCompanyFooter
@@ -200,18 +202,8 @@ fun WifiAnalyzerScreen(
                     ) {
                         Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Refresh Wi-Fi Signal")
+                        Text("Refresh")
                     }
-                    Text(
-                        text = "Thresholds: ≥ -50 Excellent • -51..-60 Good • -61..-70 Fair • -71..-80 Weak • < -80 Very Weak. Signal strength does not guarantee internet speed.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = "Source: ${snapshot.wifiSource.label} • Updated ${formatTimestamp(snapshot.timestampMillis)}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -258,78 +250,26 @@ fun WifiAnalyzerScreen(
                 )
             }
 
-            // Location / Nearby Wi-Fi Permission Rationale Card
-            if (!snapshot.hasLocationPermission) {
-                item {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.LocationOn,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.secondary
-                                )
-                                Text(
-                                    text = "Unlock SSID & Nearby Access Points",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
+            // Location / Nearby Wi-Fi Permission Banner — hidden immediately when granted
+            item {
+                CompactPermissionBanner(
+                    status = if (snapshot.hasLocationPermission) HanPermissionStatus.GRANTED else HanPermissionStatus.NOT_GRANTED,
+                    title = "Location Permission Required",
+                    actionLabel = "Enable",
+                    icon = Icons.Filled.LocationOn,
+                    testTag = "wifi_location_permission_banner",
+                    buttonTestTag = "grant_wifi_location_button",
+                    onAction = {
+                        val perms = buildList {
+                            add(Manifest.permission.ACCESS_FINE_LOCATION)
+                            add(Manifest.permission.ACCESS_COARSE_LOCATION)
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                add(Manifest.permission.NEARBY_WIFI_DEVICES)
                             }
-                            Text(
-                                text = "Android requires foreground Location permission to expose Wi-Fi SSID names and nearby access point scan results. HAN never tracks or uploads GPS.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(
-                                    onClick = {
-                                        val perms = buildList {
-                                            add(Manifest.permission.ACCESS_FINE_LOCATION)
-                                            add(Manifest.permission.ACCESS_COARSE_LOCATION)
-                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                                add(Manifest.permission.NEARBY_WIFI_DEVICES)
-                                            }
-                                        }.toTypedArray()
-                                        locationPermissionLauncher.launch(perms)
-                                    },
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = MaterialTheme.colorScheme.secondary,
-                                        contentColor = MaterialTheme.colorScheme.onSecondary
-                                    ),
-                                    modifier = Modifier
-                                        .height(48.dp)
-                                        .testTag("grant_wifi_location_button")
-                                ) {
-                                    Text("Grant Permission")
-                                }
-                                TextButton(
-                                    onClick = {
-                                        val intent = Intent(
-                                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                            Uri.fromParts("package", context.packageName, null)
-                                        )
-                                        context.startActivity(intent)
-                                    },
-                                    modifier = Modifier.height(48.dp)
-                                ) {
-                                    Text("App Settings")
-                                }
-                            }
-                        }
+                        }.toTypedArray()
+                        locationPermissionLauncher.launch(perms)
                     }
-                }
+                )
             }
 
             // Technical Link Parameters
@@ -373,13 +313,6 @@ fun WifiAnalyzerScreen(
                         if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         KeyValueMetricRow(label, value ?: unavailable)
                     }
-                    snapshot.wifiExplanation?.let { note ->
-                        Text(
-                            text = note,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
                 }
             }
 
@@ -409,8 +342,8 @@ fun WifiAnalyzerScreen(
             // Persisted Room Wi-Fi Signal History & Statistics
             item {
                 SignalStatsAndHistoryCard(
-                    title = "Saved Wi-Fi Signal History",
-                    subtitle = "Aggregated 30s RSSI samples stored offline in Room",
+                    title = "Wi-Fi History",
+                    subtitle = "",
                     samples = persistedWifiSamples,
                     stats = wifiStats,
                     lineColor = MaterialTheme.colorScheme.secondary,

@@ -192,11 +192,6 @@ fun SettingsScreen(
             item {
                 HanCard {
                     Text("Appearance", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        text = "Switch between crisp light surfaces and deep maritime slate dark mode.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ThemeMode.entries.forEach { mode ->
                             FilterChip(
@@ -237,11 +232,6 @@ fun SettingsScreen(
             item {
                 HanCard(modifier = Modifier.testTag("settings_smart_alerts_card")) {
                     Text("Smart Alerts & Background Monitoring", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        text = "Configure alert categories, sensitivity, quiet hours, notification history, and widget display preferences.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                     Button(
                         onClick = onOpenSmartAlerts,
                         shape = RoundedCornerShape(12.dp),
@@ -259,11 +249,6 @@ fun SettingsScreen(
             item {
                 HanCard(modifier = Modifier.testTag("settings_data_usage_card")) {
                     Text("Data Usage Analytics & Limits", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        text = "Inspect daily, weekly, and monthly consumption, Wi-Fi vs mobile splits, usage patterns, and configurable threshold alerts.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                     Button(
                         onClick = onOpenDataUsage,
                         shape = RoundedCornerShape(12.dp),
@@ -281,11 +266,6 @@ fun SettingsScreen(
             item {
                 HanCard(modifier = Modifier.testTag("settings_health_assistant_card")) {
                     Text("Network Health Assistant", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        text = "Run a one-tap 7-step local diagnosis, view your 0–100 health score, follow troubleshooting guides, and compare saved reports.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                     Button(
                         onClick = onOpenHealthAssistant,
                         shape = RoundedCornerShape(12.dp),
@@ -303,11 +283,6 @@ fun SettingsScreen(
             item {
                 HanCard(modifier = Modifier.testTag("settings_production_readiness_card")) {
                     Text("Security, Battery & Production Readiness", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        text = "Audit security posture, adaptive battery policy, data retention & integrity checks, app version, and Phase 1–10 status.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                     Button(
                         onClick = onOpenProductionReadiness,
                         shape = RoundedCornerShape(12.dp),
@@ -325,11 +300,6 @@ fun SettingsScreen(
             item {
                 HanCard(modifier = Modifier.testTag("settings_live_monitoring_card")) {
                     Text("Live Monitoring & Data-Use Protection", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        text = "Passive monitoring reads Android Wi-Fi & cellular APIs without generating speed traffic. Scheduled active speed tests stay off until you explicitly opt in.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
 
                     Text(
                         text = "Passive signal interval (min 2s)",
@@ -574,14 +544,7 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Show unavailable metric rows", style = MaterialTheme.typography.bodyMedium)
-                            Text(
-                                "Explicitly display platform fields unavailable on this device.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        Text("Show unavailable metric rows", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                         Switch(
                             checked = settings.showUnavailableMetrics,
                             onCheckedChange = onShowUnavailableChange,
@@ -593,14 +556,7 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Confirm before deleting records", style = MaterialTheme.typography.bodyMedium)
-                            Text(
-                                "Ask before removing individual measurement history entries.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        Text("Confirm before deleting records", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                         Switch(
                             checked = settings.confirmBeforeDelete,
                             onCheckedChange = onConfirmBeforeDeleteChange,
@@ -612,14 +568,7 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Allow optional GPS tagging", style = MaterialTheme.typography.bodyMedium)
-                            Text(
-                                "Off by default. Manual place names never require GPS coordinates.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        Text("Allow optional GPS tagging", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                         Switch(
                             checked = settings.allowOptionalGpsCapture,
                             onCheckedChange = onAllowOptionalGpsChange,
@@ -669,11 +618,6 @@ fun SettingsScreen(
             item {
                 HanCard {
                     Text("Local Reports & Backup", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        text = "Export versioned JSON (full backup with unavailable metadata) or RFC-4180 CSV via Android Storage Access Framework — zero broad storage permissions required.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -748,7 +692,7 @@ fun SettingsScreen(
                                     style = MaterialTheme.typography.labelLarge
                                 )
                                 Text(
-                                    text = "Stored in atomic versioned JSON files ($placesCount places, $measurementsCount measurements). No accounts, no cloud sync. Uninstalling the app may remove local data unless you export a backup first.",
+                                    text = "$placesCount places • $measurementsCount measurements",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -937,14 +881,7 @@ private fun SettingsSwitchRow(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyMedium)
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
+        Text(title, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
         Spacer(modifier = Modifier.width(8.dp))
         Switch(
             checked = checked,

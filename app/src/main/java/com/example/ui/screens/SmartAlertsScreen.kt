@@ -64,6 +64,8 @@ import com.example.alerts.AlertSensitivity
 import com.example.alerts.Phase7AlertsUiState
 import com.example.alerts.QuietHoursEvaluator
 import com.example.alerts.WidgetDisplayPreferences
+import com.example.permissions.HanPermissionStatus
+import com.example.ui.components.CompactPermissionBanner
 import com.example.ui.components.EmptyAlertsCard
 import com.example.ui.components.FeedbackType
 import com.example.ui.components.HanCard
@@ -133,44 +135,20 @@ fun SmartAlertsScreen(
             ) {
                 when (selectedTab) {
                     0 -> {
-                        if (!uiState.hasNotificationPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            item {
-                                HanCard(modifier = Modifier.testTag("alerts_permission_card")) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Filled.NotificationsOff,
-                                            contentDescription = null,
-                                            tint = HanThemeExtras.semanticColors.warning
-                                        )
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                "Notification permission needed",
-                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
-                                            )
-                                            Text(
-                                                "Allow notifications so HAN can alert you when internet drops or recovers in the background.",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                    }
-                                    Button(
-                                        onClick = {
-                                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                        },
-                                        shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(48.dp)
-                                            .testTag("alerts_request_permission_btn")
-                                    ) {
-                                        Text("Allow Notifications")
-                                    }
+                        item {
+                            val needsNotifPerm = !uiState.hasNotificationPermission &&
+                                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                            CompactPermissionBanner(
+                                status = if (needsNotifPerm) HanPermissionStatus.NOT_GRANTED else HanPermissionStatus.GRANTED,
+                                title = "Notification Permission Required",
+                                actionLabel = "Enable",
+                                icon = Icons.Filled.NotificationsOff,
+                                testTag = "alerts_permission_card",
+                                buttonTestTag = "alerts_request_permission_btn",
+                                onAction = {
+                                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                                 }
-                            }
+                            )
                         }
 
                         // Summary & Monitoring Controls card
@@ -192,19 +170,16 @@ fun SmartAlertsScreen(
                                         )
                                         Column {
                                             Text(
-                                                text = if (uiState.activeAlerts.isEmpty()) "All Clear" else "${uiState.activeAlerts.size} Active Alert(s)",
+                                                text = if (uiState.activeAlerts.isEmpty()) "Network Stable" else "${uiState.activeAlerts.size} Active",
                                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                                             )
                                             Text(
                                                 text = when {
-                                                    rules.monitoringPaused -> "Background monitoring paused"
-                                                    rules.backgroundMonitoringEnabled && rules.batteryConsciousMode ->
-                                                        "Battery-conscious checks every ${rules.backgroundCheckIntervalMinutes} min"
-                                                    rules.backgroundMonitoringEnabled ->
-                                                        if (uiState.isBackgroundServiceRunning) "Continuous foreground service active" else "Background monitoring enabled"
-                                                    else -> "Background monitoring off (foreground only)"
+                                                    rules.monitoringPaused -> "Paused"
+                                                    rules.backgroundMonitoringEnabled -> "Active"
+                                                    else -> "Off"
                                                 },
-                                                style = MaterialTheme.typography.bodySmall,
+                                                style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
