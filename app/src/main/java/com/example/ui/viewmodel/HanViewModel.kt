@@ -98,6 +98,7 @@ import com.example.health.NetworkHealthScorer
 import com.example.health.OneTapDiagnosisProgress
 import com.example.health.OneTapDiagnosisRunner
 import com.example.health.Phase9HealthUiState
+import com.example.security.WifiNetworkType
 import com.example.security.WifiSecurityAssessment
 import com.example.security.WifiSecurityEngine
 import com.example.security.WifiSecurityEvent
@@ -1855,6 +1856,10 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
         isAppVisible = inForeground
         viewModelScope.launch(Dispatchers.IO) {
             phase1Engine.onAppVisibilityChanged(inForeground)
+            if (BackgroundMonitoringManager.isForegroundServiceRunning) {
+                runCatching { NetworkMonitoringService.refreshOverlay(getApplication()) }
+                    .onFailure { Log.w("HanOverlay", "refreshOverlay on visibility change failed", it) }
+            }
         }
     }
 
@@ -3670,21 +3675,23 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
             lastRecordedSecFingerprint = null
         }
 
-        val score = assessment.riskScore
-        val exceedsThreshold = score != null && score >= settings.riskThreshold
-        val trustedMinorOnly = assessment.trustLevel == WifiTrustLevel.TRUSTED &&
+        val shouldContextualAlert = WifiSecurityNotifier.shouldEmitContextualAlert(
+            assessment = assessment,
+            riskThreshold = settings.riskThreshold
+        )
+        val trustedMinorOnly = assessment.networkType == WifiNetworkType.TRUSTED_PERSONAL &&
             settings.quietAlertsWhenTrusted &&
             !assessment.riskLevel.isHighOrCritical
 
         var historyUpdated = _wifiSecurityState.value.history
         val shouldLogEvent = snap.wifiConnected &&
-            assessment.findings.isNotEmpty() &&
+            (assessment.findings.isNotEmpty() || assessment.classificationNeedsReview) &&
             assessment.alertFingerprint != lastRecordedSecFingerprint
 
         var alertResult = "None"
         var actionLabel = "Monitored"
 
-        if (exceedsThreshold && !trustedMinorOnly) {
+        if (shouldContextualAlert && !trustedMinorOnly) {
             val shouldNotify = forceAlert || (
                 settings.threatAlertsEnabled &&
                     wifiSecurityStore.shouldNotifyWithCooldown(
@@ -3754,8 +3761,8 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
         feedbackManager.showSuccess("Security settings updated")
     }
 
-    fun setWifiNetworkTrust(networkKey: String, displayName: String, trustLevel: WifiTrustLevel) {
-        wifiSecurityStore.setTrustLevel(networkKey, displayName, trustLevel)
+    fun setWifiNetworkClassification(networkKey: String, displayName: String, networkType: WifiNetworkType) {
+        wifiSecurityStore.setNetworkClassification(networkKey, displayName, networkType)
         _wifiSecurityState.update {
             it.copy(
                 knownNetworks = wifiSecurityStore.loadBaselines().values.sortedByDescending { b -> b.lastSeenMillis }
@@ -3764,7 +3771,11 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             evaluateWifiSecurity(snapshot.value, forceAlert = false)
         }
-        feedbackManager.showInfo("Marked as ${trustLevel.label}")
+        feedbackManager.showInfo("Classified as ${networkType.label}")
+    }
+
+    fun setWifiNetworkTrust(networkKey: String, displayName: String, trustLevel: WifiTrustLevel) {
+        setWifiNetworkClassification(networkKey, displayName, trustLevel.toNetworkType())
     }
 
     fun clearWifiSecurityHistory() {

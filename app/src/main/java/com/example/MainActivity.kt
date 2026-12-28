@@ -1030,8 +1030,8 @@ private fun HanAppShell(
                         WifiSecurityScreen(
                             state = wifiSecurityState,
                             onUpdateSettings = { viewModel.updateWifiSecuritySettings(it) },
-                            onSetNetworkTrust = { key, name, trust ->
-                                viewModel.setWifiNetworkTrust(key, name, trust)
+                            onClassifyNetwork = { key, name, networkType ->
+                                viewModel.setWifiNetworkClassification(key, name, networkType)
                             },
                             onClearHistory = { viewModel.clearWifiSecurityHistory() },
                             onReassessNow = { viewModel.reassessWifiSecurityNow() },

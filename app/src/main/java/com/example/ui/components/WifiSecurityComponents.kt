@@ -14,6 +14,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.GppGood
 import androidx.compose.material.icons.filled.GppMaybe
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.Icon
@@ -29,9 +30,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.security.WifiNetworkType
 import com.example.security.WifiRiskLevel
 import com.example.security.WifiSecurityAssessment
-import com.example.ui.theme.HanMonoStyles
 import com.example.ui.theme.HanThemeExtras
 
 @Composable
@@ -53,8 +54,14 @@ fun wifiRiskIcon(level: WifiRiskLevel): ImageVector = when (level) {
     WifiRiskLevel.UNKNOWN -> Icons.Filled.Security
 }
 
+fun wifiNetworkTypeIcon(type: WifiNetworkType): ImageVector = when (type) {
+    WifiNetworkType.TRUSTED_PERSONAL -> Icons.Filled.GppGood
+    WifiNetworkType.PUBLIC -> Icons.Filled.Public
+    WifiNetworkType.UNKNOWN -> Icons.Filled.Security
+}
+
 /**
- * Compact pill badge displaying a Phase 13 Wi-Fi risk classification.
+ * Compact pill badge displaying a Phase 13 / 13.1 Wi-Fi risk classification.
  */
 @Composable
 fun WifiRiskBadge(
@@ -69,7 +76,7 @@ fun WifiRiskBadge(
         modifier = modifier
     ) {
         Text(
-            text = level.shortLabel,
+            text = level.label,
             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
             color = color,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -79,14 +86,13 @@ fun WifiRiskBadge(
 }
 
 /**
- * Minimal Progressive Disclosure summary card for OverviewScreen (Phase 13 Section 3 & 11).
+ * Minimal Progressive Disclosure summary card for OverviewScreen (Phase 13.1 Section 8).
  *
  * Default display:
  * - Wi-Fi Security
- * - Risk Score (e.g., 78/100 or Unknown)
- * - Risk Classification badge
- * - Findings count
- * - [View Details] button
+ * - Network Type (Trusted Network / Public Wi-Fi / Unknown Wi-Fi)
+ * - Risk Classification (Low Risk / Moderate Risk / etc.)
+ * - [View Details]
  */
 @Composable
 fun WifiSecuritySummaryCard(
@@ -95,6 +101,7 @@ fun WifiSecuritySummaryCard(
     modifier: Modifier = Modifier
 ) {
     val accent = wifiRiskColor(assessment.riskLevel)
+    val typeLabel = if (assessment.isConnectedToWifi) assessment.networkType.label else "Not Connected"
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
@@ -112,7 +119,7 @@ fun WifiSecuritySummaryCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -124,7 +131,11 @@ fun WifiSecuritySummaryCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Icon(
-                        imageVector = wifiRiskIcon(assessment.riskLevel),
+                        imageVector = if (assessment.isConnectedToWifi) {
+                            wifiNetworkTypeIcon(assessment.networkType)
+                        } else {
+                            Icons.Filled.Security
+                        },
                         contentDescription = "Wi-Fi Security",
                         tint = accent,
                         modifier = Modifier.size(20.dp)
@@ -143,19 +154,11 @@ fun WifiSecuritySummaryCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = assessment.scoreLabel,
-                        style = HanMonoStyles.Large.copy(
-                            color = if (assessment.riskScore != null) accent else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    )
-                    Text(
-                        text = assessment.findingsCountLabel,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                Text(
+                    text = typeLabel,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
 
                 TextButton(
                     onClick = onOpenDetails,

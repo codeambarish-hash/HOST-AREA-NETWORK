@@ -16,8 +16,13 @@ import com.example.R
 import com.example.widget.HanWidgetIntents
 
 /**
- * Instant local notification dispatcher for Phase 13 Wi-Fi security alerts.
- * Honors POST_NOTIFICATIONS runtime permission, user preferences, and cooldowns.
+ * Context-aware local notification dispatcher for Phase 13 / 13.1 Wi-Fi security alerts.
+ *
+ * Rules:
+ * - Trusted Home Wi-Fi: never sends unnecessary public-network warnings; only genuine security issues.
+ * - Public Open Wi-Fi: "PUBLIC WI-FI" / "Unsecured network detected. Review before connecting."
+ * - Public Password-Protected Wi-Fi: "PUBLIC WI-FI" / "Shared network detected. Security assessment available."
+ * - Unknown Wi-Fi: "UNKNOWN WI-FI" / "Review network trust."
  */
 object WifiSecurityNotifier {
 
@@ -29,14 +34,13 @@ object WifiSecurityNotifier {
     fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
-        val existing = nm.getNotificationChannel(CHANNEL_ID)
-        if (existing != null) return
+        if (nm.getNotificationChannel(CHANNEL_ID) != null) return
         val channel = NotificationChannel(
             CHANNEL_ID,
             CHANNEL_NAME,
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "Instant alerts when risky or suspicious Wi-Fi conditions are detected."
+            description = "Context-aware alerts for public or suspicious Wi-Fi conditions."
         }
         nm.createNotificationChannel(channel)
     }
@@ -52,25 +56,58 @@ object WifiSecurityNotifier {
         }
     }
 
-    fun buildAlertTitle(assessment: WifiSecurityAssessment): String {
-        val hasOpen = assessment.findings.any { it.id == WifiSecurityEngine.FINDING_OPEN_NETWORK }
-        return when {
-            assessment.riskLevel == WifiRiskLevel.CRITICAL -> "CRITICAL NETWORK RISK"
-            hasOpen && assessment.riskLevel == WifiRiskLevel.HIGH -> "UNSECURE WI-FI"
-            assessment.riskLevel == WifiRiskLevel.HIGH -> "HIGH RISK WI-FI"
-            hasOpen -> "UNSECURE WI-FI"
-            else -> "WI-FI SECURITY ALERT"
+    /**
+     * Determines whether an alert should be emitted under Phase 13.1 context rules.
+     */
+    fun shouldEmitContextualAlert(
+        assessment: WifiSecurityAssessment,
+        riskThreshold: Int
+    ): Boolean {
+        if (!assessment.isConnectedToWifi) return false
+        return when (assessment.networkType) {
+            WifiNetworkType.TRUSTED_PERSONAL -> {
+                // Only notify for genuine detected security issues above threshold (or critical)
+                assessment.hasGenuineSecurityIssue &&
+                    ((assessment.riskScore ?: 0) >= riskThreshold || assessment.riskLevel.isHighOrCritical)
+            }
+            WifiNetworkType.PUBLIC -> true
+            WifiNetworkType.UNKNOWN -> {
+                assessment.isOpenNetwork ||
+                    assessment.hasGenuineSecurityIssue ||
+                    (assessment.classificationNeedsReview && !assessment.isUserClassified)
+            }
         }
     }
 
-    fun buildAlertBody(assessment: WifiSecurityAssessment): String {
-        val primaryFinding = assessment.findings.firstOrNull()?.title
-        return when {
-            assessment.riskLevel == WifiRiskLevel.CRITICAL ->
-                primaryFinding ?: "Possible network manipulation detected."
-            primaryFinding != null -> "$primaryFinding • Score ${assessment.scoreLabel}"
-            else -> "Suspicious network change detected."
+    fun buildAlertTitle(assessment: WifiSecurityAssessment): String = when {
+        assessment.riskLevel == WifiRiskLevel.CRITICAL -> "CRITICAL NETWORK RISK"
+        assessment.networkType == WifiNetworkType.TRUSTED_PERSONAL -> {
+            if (assessment.riskLevel == WifiRiskLevel.HIGH) "HIGH RISK WI-FI" else "WI-FI SECURITY ALERT"
         }
+        assessment.connectionCategory == WifiConnectionCategory.PUBLIC_OPEN -> "PUBLIC WI-FI"
+        assessment.connectionCategory == WifiConnectionCategory.PUBLIC_PROTECTED -> "PUBLIC WI-FI"
+        assessment.networkType == WifiNetworkType.PUBLIC -> "PUBLIC WI-FI"
+        assessment.networkType == WifiNetworkType.UNKNOWN && assessment.isOpenNetwork -> "UNSECURE WI-FI"
+        assessment.networkType == WifiNetworkType.UNKNOWN -> "UNKNOWN WI-FI"
+        else -> "WI-FI SECURITY ALERT"
+    }
+
+    fun buildAlertBody(assessment: WifiSecurityAssessment): String = when {
+        assessment.riskLevel == WifiRiskLevel.CRITICAL ->
+            assessment.findings.firstOrNull()?.title ?: "Possible network manipulation detected."
+        assessment.networkType == WifiNetworkType.TRUSTED_PERSONAL ->
+            assessment.findings.firstOrNull()?.title ?: "Security change detected on trusted network."
+        assessment.connectionCategory == WifiConnectionCategory.PUBLIC_OPEN ->
+            "Unsecured network detected. Review before connecting."
+        assessment.connectionCategory == WifiConnectionCategory.PUBLIC_PROTECTED ->
+            "Shared network detected. Security assessment available."
+        assessment.networkType == WifiNetworkType.PUBLIC ->
+            "Shared network detected. Security assessment available."
+        assessment.networkType == WifiNetworkType.UNKNOWN && assessment.isOpenNetwork ->
+            "Open network detected. Review network trust."
+        assessment.networkType == WifiNetworkType.UNKNOWN ->
+            "Review network trust."
+        else -> assessment.findings.firstOrNull()?.title ?: "Security review available."
     }
 
     fun postSecurityAlert(context: Context, assessment: WifiSecurityAssessment): Boolean {
@@ -98,13 +135,10 @@ object WifiSecurityNotifier {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
-            val title = buildAlertTitle(assessment)
-            val body = buildAlertBody(assessment)
-
             val notification = NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_han_widget_logo)
-                .setContentTitle(title)
-                .setContentText(body)
+                .setContentTitle(buildAlertTitle(assessment))
+                .setContentText(buildAlertBody(assessment))
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setCategory(NotificationCompat.CATEGORY_ALARM)
                 .setAutoCancel(true)

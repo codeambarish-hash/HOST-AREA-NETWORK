@@ -53,39 +53,35 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.permissions.HanPermissionStatus
-import com.example.security.WifiNetworkBaseline
-import com.example.security.WifiRiskLevel
+import com.example.security.WifiNetworkType
 import com.example.security.WifiSecurityEvent
 import com.example.security.WifiSecurityFinding
 import com.example.security.WifiSecurityProtector
 import com.example.security.WifiSecuritySettings
 import com.example.security.WifiSecurityUiState
-import com.example.security.WifiTrustLevel
 import com.example.ui.components.CompactDetailRow
 import com.example.ui.components.CompactPermissionBanner
 import com.example.ui.components.ExpandableInfoCard
 import com.example.ui.components.WifiRiskBadge
 import com.example.ui.components.formatTimestamp
+import com.example.ui.components.wifiNetworkTypeIcon
 import com.example.ui.components.wifiRiskColor
-import com.example.ui.components.wifiRiskIcon
 import com.example.ui.theme.HanMonoStyles
 import com.example.ui.theme.HanThemeExtras
 
 /**
- * Dedicated Phase 13 Wi-Fi Security Intelligence, Risk Detection & Protection screen.
- * Follows Phase 12 Progressive Disclosure rules: concise headers by default, technical details
- * revealed on tap, and permission prompts hidden immediately once granted.
+ * Dedicated Phase 13 / 13.1 Wi-Fi Security Intelligence, Smart Classification & Protection screen.
+ * Strictly separates Network Type (Trusted Personal / Public / Unknown) from Security Risk.
  */
 @Composable
 fun WifiSecurityScreen(
     state: WifiSecurityUiState,
     onUpdateSettings: (WifiSecuritySettings) -> Unit,
-    onSetNetworkTrust: (networkKey: String, displayName: String, trustLevel: WifiTrustLevel) -> Unit,
+    onClassifyNetwork: (networkKey: String, displayName: String, networkType: WifiNetworkType) -> Unit,
     onClearHistory: () -> Unit,
     onReassessNow: () -> Unit,
     onDisconnectAttempted: () -> Unit,
@@ -96,7 +92,6 @@ fun WifiSecurityScreen(
 ) {
     BackHandler(onBack = onBack)
 
-    val context = LocalContext.current
     val assessment = state.assessment
     val settings = state.settings
     val accent = wifiRiskColor(assessment.riskLevel)
@@ -181,8 +176,8 @@ fun WifiSecurityScreen(
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Icon(
-                                    imageVector = wifiRiskIcon(assessment.riskLevel),
-                                    contentDescription = assessment.riskLevel.label,
+                                    imageVector = wifiNetworkTypeIcon(assessment.networkType),
+                                    contentDescription = assessment.networkType.label,
                                     tint = accent,
                                     modifier = Modifier.size(26.dp)
                                 )
@@ -194,7 +189,7 @@ fun WifiSecurityScreen(
                                     )
                                     Text(
                                         text = if (assessment.isConnectedToWifi) {
-                                            "${assessment.securityLabel} • ${assessment.trustLevel.label}"
+                                            "${assessment.networkType.label} • ${assessment.securityLabel}"
                                         } else {
                                             "Wi-Fi Disconnected"
                                         },
@@ -247,7 +242,92 @@ fun WifiSecurityScreen(
                 }
             }
 
-            // 2. Permission Banners (automatically hidden once granted)
+            // 2. Quick Network Classification Prompt for Unknown / Unclassified Networks
+            if (assessment.isConnectedToWifi && assessment.classificationNeedsReview && !assessment.isUserClassified) {
+                item(key = "classify_prompt") {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("wifi_security_classify_prompt")
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Classify This Network",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = assessment.classificationReason,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        onClassifyNetwork(
+                                            assessment.networkKey,
+                                            assessment.displayName,
+                                            WifiNetworkType.TRUSTED_PERSONAL
+                                        )
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .testTag("classify_trusted_button")
+                                ) {
+                                    Text("Trusted", maxLines = 1)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        onClassifyNetwork(
+                                            assessment.networkKey,
+                                            assessment.displayName,
+                                            WifiNetworkType.PUBLIC
+                                        )
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .testTag("classify_public_button")
+                                ) {
+                                    Text("Public", maxLines = 1)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        onClassifyNetwork(
+                                            assessment.networkKey,
+                                            assessment.displayName,
+                                            WifiNetworkType.UNKNOWN
+                                        )
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .testTag("classify_unknown_button")
+                                ) {
+                                    Text("Unknown", maxLines = 1)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 3. Permission Banners (automatically hidden once granted)
             item(key = "location_permission_banner") {
                 CompactPermissionBanner(
                     status = if (state.isLocationPermissionGranted) HanPermissionStatus.GRANTED else HanPermissionStatus.NOT_GRANTED,
@@ -264,7 +344,7 @@ fun WifiSecurityScreen(
                 item(key = "notification_permission_banner") {
                     CompactPermissionBanner(
                         status = if (state.isNotificationPermissionGranted) HanPermissionStatus.GRANTED else HanPermissionStatus.NOT_GRANTED,
-                        title = "Notifications needed for instant threat alerts",
+                        title = "Notifications needed for security alerts",
                         actionLabel = "Enable",
                         testTag = "wifi_security_notification_permission",
                         onAction = {
@@ -274,7 +354,7 @@ fun WifiSecurityScreen(
                 }
             }
 
-            // 3. Protective Actions
+            // 4. Protective Actions
             item(key = "protective_actions") {
                 Surface(
                     shape = RoundedCornerShape(16.dp),
@@ -392,7 +472,7 @@ fun WifiSecurityScreen(
                 }
             }
 
-            // 4. Security Findings (Progressive Disclosure)
+            // 5. Security Findings (Progressive Disclosure)
             item(key = "security_findings") {
                 ExpandableInfoCard(
                     title = "Security Findings",
@@ -423,17 +503,20 @@ fun WifiSecurityScreen(
                 }
             }
 
-            // 5. Connection Technical Metadata (collapsed by default)
+            // 6. Connection Technical Metadata (collapsed by default)
             item(key = "network_details") {
                 ExpandableInfoCard(
                     title = "Network Metadata",
-                    valueText = assessment.gatewayAddress ?: "Unavailable",
+                    valueText = assessment.connectionCategory.label,
                     leadingIcon = Icons.Filled.Lock,
                     headerTestTag = "wifi_security_metadata_card"
                 ) {
+                    CompactDetailRow("Classification", assessment.networkType.label)
+                    CompactDetailRow("Category", assessment.connectionCategory.label)
+                    CompactDetailRow("Reason", assessment.classificationReason)
+                    CompactDetailRow("Security", assessment.securityLabel)
                     CompactDetailRow("SSID", assessment.ssid ?: "Unavailable")
                     CompactDetailRow("BSSID", assessment.bssid ?: "Unavailable")
-                    CompactDetailRow("Security", assessment.securityLabel)
                     CompactDetailRow("Gateway", assessment.gatewayAddress ?: "Unavailable")
                     CompactDetailRow(
                         "DNS",
@@ -443,23 +526,26 @@ fun WifiSecurityScreen(
                     CompactDetailRow("IPv4", assessment.localIpv4 ?: "Unavailable")
                     CompactDetailRow("Internet", if (assessment.isInternetValidated) "Validated" else "Unvalidated")
                     CompactDetailRow("Captive Portal", if (assessment.isCaptivePortal) "Detected" else "No")
+                    if (assessment.publicIndicators.isNotEmpty()) {
+                        CompactDetailRow("Indicators", assessment.publicIndicators.joinToString("; "))
+                    }
                 }
             }
 
-            // 6. Known Network Trust Management
+            // 7. Known Network Trust Management
             item(key = "trust_management") {
                 ExpandableInfoCard(
-                    title = "Known Network Trust",
+                    title = "Network Classification",
                     valueText = "${state.knownNetworks.size} saved",
                     leadingIcon = Icons.Filled.VerifiedUser,
                     headerTestTag = "wifi_security_trust_card"
                 ) {
                     if (assessment.isConnectedToWifi) {
-                        NetworkTrustRow(
+                        NetworkClassificationRow(
                             displayName = assessment.displayName,
-                            currentTrust = assessment.trustLevel,
-                            onSelectTrust = { level ->
-                                onSetNetworkTrust(assessment.networkKey, assessment.displayName, level)
+                            currentType = assessment.networkType,
+                            onSelectType = { type ->
+                                onClassifyNetwork(assessment.networkKey, assessment.displayName, type)
                             }
                         )
                     }
@@ -469,17 +555,17 @@ fun WifiSecurityScreen(
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         }
                         others.forEach { net ->
-                            NetworkTrustRow(
+                            NetworkClassificationRow(
                                 displayName = net.displayName,
-                                currentTrust = net.trustLevel,
-                                onSelectTrust = { level ->
-                                    onSetNetworkTrust(net.networkKey, net.displayName, level)
+                                currentType = net.networkType,
+                                onSelectType = { type ->
+                                    onClassifyNetwork(net.networkKey, net.displayName, type)
                                 }
                             )
                         }
                     } else if (!assessment.isConnectedToWifi) {
                         Text(
-                            text = "No networks observed yet.",
+                            text = "No networks classified yet.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -487,7 +573,7 @@ fun WifiSecurityScreen(
                 }
             }
 
-            // 7. Protection Settings
+            // 8. Protection Settings
             item(key = "protection_settings") {
                 ExpandableInfoCard(
                     title = "Protection Settings",
@@ -554,7 +640,7 @@ fun WifiSecurityScreen(
                 }
             }
 
-            // 8. Local Security History
+            // 9. Local Security History
             item(key = "security_history") {
                 ExpandableInfoCard(
                     title = "Security History",
@@ -590,7 +676,7 @@ fun WifiSecurityScreen(
                 }
             }
 
-            // 9. Unavailable Checks & Privacy Note
+            // 10. Privacy & Limitations
             item(key = "privacy_limitations") {
                 ExpandableInfoCard(
                     title = "Privacy & Limitations",
@@ -599,7 +685,7 @@ fun WifiSecurityScreen(
                     headerTestTag = "wifi_security_privacy_card"
                 ) {
                     Text(
-                        text = "Risk categories are app-defined rules, not certified security audits. Data stays strictly on this device. No passwords, traffic, or external uploads.",
+                        text = "Network identities use privacy-conscious local hashes. Risk categories are app-defined rules, not certified audits. No passwords, traffic, or external uploads.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -699,10 +785,10 @@ private fun FindingDetailCard(finding: WifiSecurityFinding) {
 }
 
 @Composable
-private fun NetworkTrustRow(
+private fun NetworkClassificationRow(
     displayName: String,
-    currentTrust: WifiTrustLevel,
-    onSelectTrust: (WifiTrustLevel) -> Unit
+    currentType: WifiNetworkType,
+    onSelectType: (WifiNetworkType) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
@@ -711,11 +797,11 @@ private fun NetworkTrustRow(
             color = MaterialTheme.colorScheme.onSurface
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            WifiTrustLevel.entries.forEach { level ->
+            WifiNetworkType.entries.forEach { type ->
                 FilterChip(
-                    selected = currentTrust == level,
-                    onClick = { onSelectTrust(level) },
-                    label = { Text(level.label) },
+                    selected = currentType == type,
+                    onClick = { onSelectType(type) },
+                    label = { Text(type.shortLabel) },
                     modifier = Modifier.heightIn(min = 48.dp)
                 )
             }

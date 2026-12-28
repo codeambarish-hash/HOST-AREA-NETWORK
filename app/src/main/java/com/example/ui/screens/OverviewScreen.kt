@@ -103,8 +103,6 @@ import com.example.ui.components.HanCompanyFooter
 import com.example.ui.components.InlineStatusIndicator
 import com.example.ui.components.LiveTrafficCard
 import com.example.ui.components.NetworkStabilityCard
-import com.example.ui.components.NetworkStatusPill
-import com.example.ui.components.NetworkStatusPillResolver
 import com.example.ui.components.RecentNetworkEventsCard
 import com.example.ui.components.SignalFluctuation10MinChart
 import com.example.ui.components.SignalProgressBar
@@ -208,35 +206,6 @@ fun OverviewScreen(
         MonitoringState.STOPPED -> SignalQuality.UNAVAILABLE
     }
 
-    val pillModel = remember(
-        snapshot,
-        liveSnapshot,
-        monitoringState,
-        phase1State,
-        speedTestState,
-        speedUnit,
-        stability,
-        latestSpeedRecord
-    ) {
-        val stabilityQuality = when (stability) {
-            com.example.data.local.StabilityLevel.STABLE -> SignalQuality.EXCELLENT
-            com.example.data.local.StabilityLevel.VARIABLE -> SignalQuality.FAIR
-            com.example.data.local.StabilityLevel.UNSTABLE -> SignalQuality.POOR
-            com.example.data.local.StabilityLevel.UNKNOWN -> SignalQuality.UNAVAILABLE
-        }
-        NetworkStatusPillResolver.resolve(
-            snapshot = snapshot,
-            liveSnapshot = liveSnapshot,
-            monitoringState = monitoringState,
-            phase1State = phase1State,
-            speedTestState = speedTestState,
-            speedUnit = speedUnit,
-            stabilityQuality = stabilityQuality,
-            latestRecordedDownloadMbps = latestSpeedRecord?.downloadMbps,
-            latestRecordedUploadMbps = latestSpeedRecord?.uploadMbps
-        )
-    }
-
     Box(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
@@ -248,14 +217,6 @@ fun OverviewScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Dynamic Island-inspired In-App Network Pill (separate from physical notch/status bar)
-            item(key = "network_status_pill") {
-                NetworkStatusPill(
-                    model = pillModel,
-                    modifier = Modifier.padding(top = 2.dp, bottom = 2.dp)
-                )
-            }
-
             // One-tap Floating Display (system-level Dynamic Island) control
             item(key = "floating_overlay_quick_row") {
                 FloatingOverlayQuickRow(

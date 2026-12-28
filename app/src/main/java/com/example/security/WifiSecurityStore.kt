@@ -7,8 +7,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Local-only persistent store for Phase 13 Wi-Fi security settings,
- * per-network baselines & trust labels, bounded event history, and alert cooldowns.
+ * Local-only persistent store for Phase 13 / 13.1 Wi-Fi security settings,
+ * privacy-conscious network baselines & user classifications, bounded event history,
+ * and alert cooldowns.
  *
  * Privacy guarantee: never stores Wi-Fi passwords, never captures traffic,
  * and never uploads network data off-device.
@@ -53,10 +54,23 @@ class WifiSecurityStore(context: Context) {
                 val trust = runCatching {
                     WifiTrustLevel.valueOf(obj.optString("trustLevel", WifiTrustLevel.UNKNOWN.name))
                 }.getOrDefault(WifiTrustLevel.UNKNOWN)
+                val networkType = if (obj.has("networkType")) {
+                    runCatching {
+                        WifiNetworkType.valueOf(obj.optString("networkType", WifiNetworkType.UNKNOWN.name))
+                    }.getOrDefault(trust.toNetworkType())
+                } else {
+                    trust.toNetworkType()
+                }
+                val isUserClassified = obj.optBoolean(
+                    "isUserClassified",
+                    networkType != WifiNetworkType.UNKNOWN
+                )
                 result[key] = WifiNetworkBaseline(
                     networkKey = key,
-                    displayName = obj.optString("displayName", key),
+                    displayName = obj.optString("displayName", "Wi-Fi Network"),
                     trustLevel = trust,
+                    networkType = networkType,
+                    isUserClassified = isUserClassified,
                     knownGateways = obj.optJSONArray("knownGateways").toStringSet(),
                     knownDnsServers = obj.optJSONArray("knownDnsServers").toStringSet(),
                     knownSecurityTypes = obj.optJSONArray("knownSecurityTypes").toStringSet(),
@@ -74,7 +88,7 @@ class WifiSecurityStore(context: Context) {
 
     /**
      * Records observed metadata for a network without auto-trusting it.
-     * Never promotes [WifiTrustLevel.UNKNOWN] to [WifiTrustLevel.TRUSTED].
+     * Never overrides an explicit user classification.
      */
     fun recordObservation(
         networkKey: String,
@@ -89,8 +103,10 @@ class WifiSecurityStore(context: Context) {
         val existing = all[networkKey]
         val updated = WifiNetworkBaseline(
             networkKey = networkKey,
-            displayName = displayName.ifBlank { existing?.displayName ?: networkKey },
+            displayName = displayName.ifBlank { existing?.displayName ?: "Wi-Fi Network" },
             trustLevel = existing?.trustLevel ?: WifiTrustLevel.UNKNOWN,
+            networkType = existing?.networkType ?: WifiNetworkType.UNKNOWN,
+            isUserClassified = existing?.isUserClassified ?: false,
             knownGateways = ((existing?.knownGateways ?: emptySet()) + listOfNotNull(gateway?.takeIf { it.isNotBlank() }))
                 .takeLastSet(MAX_VALUES_PER_NETWORK),
             knownDnsServers = ((existing?.knownDnsServers ?: emptySet()) + dnsServers.filter { it.isNotBlank() })
@@ -106,16 +122,31 @@ class WifiSecurityStore(context: Context) {
         return updated
     }
 
-    fun setTrustLevel(networkKey: String, displayName: String, trustLevel: WifiTrustLevel) {
+    fun setNetworkClassification(
+        networkKey: String,
+        displayName: String,
+        networkType: WifiNetworkType
+    ) {
         val all = loadBaselines().toMutableMap()
         val existing = all[networkKey]
+        val trust = when (networkType) {
+            WifiNetworkType.TRUSTED_PERSONAL -> WifiTrustLevel.TRUSTED
+            WifiNetworkType.PUBLIC -> WifiTrustLevel.PUBLIC
+            WifiNetworkType.UNKNOWN -> WifiTrustLevel.UNKNOWN
+        }
         all[networkKey] = (existing ?: WifiNetworkBaseline(networkKey = networkKey, displayName = displayName))
             .copy(
-                displayName = displayName.ifBlank { existing?.displayName ?: networkKey },
-                trustLevel = trustLevel,
+                displayName = displayName.ifBlank { existing?.displayName ?: "Wi-Fi Network" },
+                trustLevel = trust,
+                networkType = networkType,
+                isUserClassified = true,
                 lastSeenMillis = System.currentTimeMillis()
             )
         saveBaselines(all)
+    }
+
+    fun setTrustLevel(networkKey: String, displayName: String, trustLevel: WifiTrustLevel) {
+        setNetworkClassification(networkKey, displayName, trustLevel.toNetworkType())
     }
 
     private fun saveBaselines(baselines: Map<String, WifiNetworkBaseline>) {
@@ -129,6 +160,8 @@ class WifiSecurityStore(context: Context) {
                     put("networkKey", item.networkKey)
                     put("displayName", item.displayName)
                     put("trustLevel", item.trustLevel.name)
+                    put("networkType", item.networkType.name)
+                    put("isUserClassified", item.isUserClassified)
                     put("knownGateways", JSONArray(item.knownGateways.toList()))
                     put("knownDnsServers", JSONArray(item.knownDnsServers.toList()))
                     put("knownSecurityTypes", JSONArray(item.knownSecurityTypes.toList()))
@@ -199,7 +232,7 @@ class WifiSecurityStore(context: Context) {
 
     /**
      * Intelligent alert cooldown keyed by network+condition fingerprint.
-     * Prevents duplicate notifications while still allowing fresh alerts for new threats.
+     * Always allows the very first notification for a fingerprint.
      */
     fun shouldNotifyWithCooldown(
         fingerprint: String,

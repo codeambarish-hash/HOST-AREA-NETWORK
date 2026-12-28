@@ -1,16 +1,38 @@
 package com.example.security
 
 /**
+ * Ownership / exposure classification of a Wi-Fi network (Phase 13.1).
+ * Kept strictly SEPARATE from [WifiRiskLevel].
+ */
+enum class WifiNetworkType(val label: String, val shortLabel: String) {
+    TRUSTED_PERSONAL("Trusted Network", "Trusted"),
+    PUBLIC("Public Wi-Fi", "Public"),
+    UNKNOWN("Unknown Wi-Fi", "Unknown")
+}
+
+/**
+ * Specific connection category derived from [WifiNetworkType] + actual encryption indicators.
+ */
+enum class WifiConnectionCategory(val label: String) {
+    TRUSTED_HOME("Trusted Home / Personal Wi-Fi"),
+    PUBLIC_OPEN("Open / Unsecured Public Wi-Fi"),
+    PUBLIC_PROTECTED("Password-Protected Public Wi-Fi"),
+    PUBLIC_GENERAL("Public Wi-Fi"),
+    UNKNOWN("Unknown Wi-Fi Network"),
+    DISCONNECTED("Not Connected")
+}
+
+/**
  * Application-defined Wi-Fi security risk levels (not certified security audits).
- * Matches HAN Phase 13 score ranges:
+ * Matches HAN Phase 13 / 13.1 score ranges:
  * 0-20 Low, 21-40 Moderate, 41-60 Elevated, 61-80 High, 81-100 Critical.
  */
 enum class WifiRiskLevel(val label: String, val shortLabel: String) {
     LOW("Low Risk", "LOW RISK"),
-    MODERATE("Moderate Risk", "MODERATE"),
-    ELEVATED("Elevated Risk", "ELEVATED"),
+    MODERATE("Moderate Risk", "MODERATE RISK"),
+    ELEVATED("Elevated Risk", "ELEVATED RISK"),
     HIGH("High Risk", "HIGH RISK"),
-    CRITICAL("Critical Risk", "CRITICAL"),
+    CRITICAL("Critical Risk", "CRITICAL RISK"),
     UNKNOWN("Unknown", "UNKNOWN");
 
     val isHighOrCritical: Boolean
@@ -30,8 +52,15 @@ enum class WifiRiskLevel(val label: String, val shortLabel: String) {
 
 enum class WifiTrustLevel(val label: String) {
     TRUSTED("Trusted"),
+    PUBLIC("Public"),
     UNTRUSTED("Untrusted"),
-    UNKNOWN("Unknown")
+    UNKNOWN("Unknown");
+
+    fun toNetworkType(): WifiNetworkType = when (this) {
+        TRUSTED -> WifiNetworkType.TRUSTED_PERSONAL
+        PUBLIC, UNTRUSTED -> WifiNetworkType.PUBLIC
+        UNKNOWN -> WifiNetworkType.UNKNOWN
+    }
 }
 
 enum class WifiFindingConfidence(val label: String) {
@@ -56,13 +85,14 @@ data class WifiSecurityFinding(
 
 /**
  * Locally observed baseline for a specific Wi-Fi network identity.
- * Used to spot unexpected gateway, DNS, security protocol, or BSSID changes
- * without assuming every change is malicious.
+ * Uses a privacy-conscious hashed [networkKey] rather than raw SSID/BSSID identifiers.
  */
 data class WifiNetworkBaseline(
     val networkKey: String,
     val displayName: String,
     val trustLevel: WifiTrustLevel = WifiTrustLevel.UNKNOWN,
+    val networkType: WifiNetworkType = trustLevel.toNetworkType(),
+    val isUserClassified: Boolean = false,
     val knownGateways: Set<String> = emptySet(),
     val knownDnsServers: Set<String> = emptySet(),
     val knownSecurityTypes: Set<String> = emptySet(),
@@ -86,7 +116,7 @@ data class WifiSecurityEvent(
 )
 
 /**
- * User-controlled Phase 13 protection settings stored strictly on-device.
+ * User-controlled Phase 13 / 13.1 protection settings stored strictly on-device.
  */
 data class WifiSecuritySettings(
     val monitoringEnabled: Boolean = true,
@@ -117,6 +147,7 @@ data class WifiDisconnectResult(
 
 /**
  * Complete output of evaluating one Wi-Fi connection snapshot.
+ * Strictly separates [networkType] (ownership/exposure) from [riskLevel] / [riskScore].
  */
 data class WifiSecurityAssessment(
     val networkKey: String = "none",
@@ -124,6 +155,14 @@ data class WifiSecurityAssessment(
     val ssid: String? = null,
     val bssid: String? = null,
     val securityLabel: String = "Unknown",
+    val networkType: WifiNetworkType = WifiNetworkType.UNKNOWN,
+    val connectionCategory: WifiConnectionCategory = WifiConnectionCategory.DISCONNECTED,
+    val classificationReason: String = "Not connected to Wi-Fi.",
+    val classificationNeedsReview: Boolean = false,
+    val isUserClassified: Boolean = false,
+    val isPasswordProtected: Boolean = false,
+    val isOpenNetwork: Boolean = false,
+    val publicIndicators: List<String> = emptyList(),
     val riskScore: Int? = null,
     val riskLevel: WifiRiskLevel = WifiRiskLevel.UNKNOWN,
     val isConnectedToWifi: Boolean = false,
@@ -149,6 +188,13 @@ data class WifiSecurityAssessment(
 
     val scoreLabel: String
         get() = riskScore?.let { "$it/100" } ?: "Unknown"
+
+    val hasGenuineSecurityIssue: Boolean
+        get() = findings.any {
+            it.id != WifiSecurityEngine.FINDING_PUBLIC_SHARED_NETWORK &&
+                it.id != WifiSecurityEngine.FINDING_NO_INTERNET &&
+                it.id != WifiSecurityEngine.FINDING_UNVALIDATED_INTERNET
+        }
 }
 
 /**

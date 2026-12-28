@@ -239,7 +239,8 @@ class NetworkMonitoringService : Service() {
     private suspend fun syncOverlayWithSnapshot() {
         val enabled = overlayPrefs.isOverlayEnabled()
         val permission = OverlayStateResolver.checkPermission(applicationContext)
-        val shouldShowOverlay = enabled && permission == OverlayPermissionStatus.GRANTED
+        val inForeground = HanMonitoringHolder.getEngine(applicationContext).state.value.isAppInForeground
+        val shouldShowOverlay = enabled && permission == OverlayPermissionStatus.GRANTED && !inForeground
         val fallback = enabled && permission != OverlayPermissionStatus.GRANTED
 
         val candidateSnapshot = HanMonitoringHolder.refreshOverlayState(
