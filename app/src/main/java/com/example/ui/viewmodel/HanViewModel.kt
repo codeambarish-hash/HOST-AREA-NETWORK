@@ -1,6 +1,8 @@
 package com.example.ui.viewmodel
 
+import android.app.AppOpsManager
 import android.app.Application
+import android.content.Context
 import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
@@ -339,6 +341,35 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
     val phase1State: StateFlow<Phase1MonitoringState> = phase1Engine.state
     private val overlayPrefs = OverlayPreferences(application)
     private var overlayRecheckJob: Job? = null
+    @Volatile
+    private var isAppVisible: Boolean = true
+    private val appOpsManager: AppOpsManager? =
+        application.getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager
+    private val overlayOpChangedListener = AppOpsManager.OnOpChangedListener { op, pkg ->
+        if (op == AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW && pkg == getApplication<Application>().packageName) {
+            viewModelScope.launch(Dispatchers.Main.immediate) {
+                val ctx = getApplication<Application>()
+                val permission = OverlayStateResolver.checkPermission(ctx)
+                val pending = overlayPrefs.isPendingEnableAfterGrant()
+                if (permission == OverlayPermissionStatus.GRANTED && pending && isAppVisible) {
+                    refreshAllPermissions()
+                } else {
+                    HanMonitoringHolder.refreshOverlayState(
+                        context = ctx,
+                        isOverlayEnabled = overlayPrefs.isOverlayEnabled(),
+                        isOverlayVisible = HanMonitoringHolder.overlayState.value.isOverlayVisible &&
+                            permission == OverlayPermissionStatus.GRANTED,
+                        isUsingNotificationFallback = overlayPrefs.isOverlayEnabled() &&
+                            permission != OverlayPermissionStatus.GRANTED
+                    )
+                    if (BackgroundMonitoringManager.isForegroundServiceRunning) {
+                        runCatching { NetworkMonitoringService.refreshOverlay(ctx) }
+                            .onFailure { Log.w("HanOverlay", "refreshOverlay after op change failed", it) }
+                    }
+                }
+            }
+        }
+    }
     val overlayState: StateFlow<OverlayUiSnapshot> = HanMonitoringHolder.overlayState
 
     // Centralized lifecycle-aware Android permission snapshot
@@ -915,6 +946,15 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
         }
+        runCatching {
+            appOpsManager?.startWatchingMode(
+                AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW,
+                application.packageName,
+                overlayOpChangedListener
+            )
+        }.onFailure {
+            Log.w("HanOverlay", "Unable to register AppOps overlay watcher", it)
+        }
         // Keep shared Phase 11 overlay state synced even when the foreground service is stopped
         viewModelScope.launch(Dispatchers.IO) {
             phase1Engine.state.collect {
@@ -1111,6 +1151,12 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
         optimizationJob?.cancel()
         airplaneReconnectJob?.cancel()
         intelligenceJob?.cancel()
+        overlayRecheckJob?.cancel()
+        runCatching {
+            appOpsManager?.stopWatchingMode(overlayOpChangedListener)
+        }.onFailure {
+            Log.w("HanOverlay", "Unable to unregister AppOps overlay watcher", it)
+        }
         wifiScanManager.unregister()
         liveController.close()
     }
@@ -1484,6 +1530,7 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             overlayRecheckJob?.cancel()
             overlayPrefs.setPendingEnableAfterGrant(false)
+            overlayPrefs.setUserExplicitlyDisabled(true)
             overlayPrefs.setOverlayEnabled(false)
             liveController.stop()
             phase1Engine.stop()
@@ -1554,6 +1601,7 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
 
     fun markOverlayEnablePending() {
         overlayPrefs.markDisclosureShown()
+        overlayPrefs.setUserExplicitlyDisabled(false)
         overlayPrefs.setPendingEnableAfterGrant(true)
     }
 
@@ -1598,12 +1646,17 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
         val ctx = getApplication<Application>()
         val permission = OverlayStateResolver.checkPermission(ctx)
         val pendingEnable = overlayPrefs.isPendingEnableAfterGrant()
+        val autoEnableOnGrant = permission == OverlayPermissionStatus.GRANTED &&
+            !overlayPrefs.isOverlayEnabled() &&
+            !overlayPrefs.hasUserExplicitlyDisabled()
 
-        // Auto-enable immediately once the user grants overlay access after being sent to Settings.
-        if (pendingEnable && permission == OverlayPermissionStatus.GRANTED) {
+        // Auto-enable immediately once overlay access is granted (either via app prompt or System Settings),
+        // unless the user explicitly turned the floating display off.
+        if ((pendingEnable && permission == OverlayPermissionStatus.GRANTED) || autoEnableOnGrant) {
             overlayPrefs.setPendingEnableAfterGrant(false)
+            overlayPrefs.setUserExplicitlyDisabled(false)
             overlayPrefs.setOverlayEnabled(true)
-            enableOverlayWithGrantedPermission(ctx, showFeedback = true)
+            enableOverlayWithGrantedPermission(ctx, showFeedback = pendingEnable)
             return
         }
 
@@ -1671,6 +1724,7 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
         val ctx = getApplication<Application>()
         overlayRecheckJob?.cancel()
         if (enabled) {
+            overlayPrefs.setUserExplicitlyDisabled(false)
             val permission = OverlayStateResolver.checkPermission(ctx)
             if (permission == OverlayPermissionStatus.GRANTED) {
                 overlayPrefs.setPendingEnableAfterGrant(false)
@@ -1689,6 +1743,7 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
             }
         } else {
             overlayPrefs.setPendingEnableAfterGrant(false)
+            overlayPrefs.setUserExplicitlyDisabled(true)
             overlayPrefs.setOverlayEnabled(false)
             runCatching { NetworkMonitoringService.stopOverlay(ctx) }
                 .onFailure { Log.w("HanOverlay", "stopOverlay failed", it) }
@@ -1715,6 +1770,7 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             val ctx = getApplication<Application>()
             overlayPrefs.setPendingEnableAfterGrant(false)
+            overlayPrefs.setUserExplicitlyDisabled(true)
             overlayPrefs.setOverlayEnabled(false)
             repository.setBackgroundMonitoringEnabled(false)
             liveController.stop()
@@ -1732,6 +1788,7 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun onAppVisibilityChanged(inForeground: Boolean) {
+        isAppVisible = inForeground
         viewModelScope.launch(Dispatchers.IO) {
             phase1Engine.onAppVisibilityChanged(inForeground)
         }

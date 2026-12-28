@@ -289,6 +289,12 @@ class HanPhase11OverlayTest {
         assertTrue(prefs.isPendingEnableAfterGrant())
         prefs.setPendingEnableAfterGrant(false)
         assertFalse(prefs.isPendingEnableAfterGrant())
+
+        assertFalse(prefs.hasUserExplicitlyDisabled())
+        prefs.setUserExplicitlyDisabled(true)
+        assertTrue(prefs.hasUserExplicitlyDisabled())
+        prefs.setUserExplicitlyDisabled(false)
+        assertFalse(prefs.hasUserExplicitlyDisabled())
     }
 
     @Test
@@ -312,5 +318,81 @@ class HanPhase11OverlayTest {
         val appDetailsForResult = OverlayStateResolver.buildAppDetailsIntent(context, forActivityResult = true)
         assertEquals(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, appDetailsForResult.action)
         assertEquals(0, appDetailsForResult.flags and android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+
+    @Test
+    fun overlayController_attachesUpdatesAndDetachesWhenPermissionGranted() {
+        val context = ApplicationProvider.getApplicationContext<android.app.Application>()
+        org.robolectric.Shadows.shadowOf(context).grantPermissions(android.Manifest.permission.SYSTEM_ALERT_WINDOW)
+        // ShadowSettings.setCanDrawOverlays makes Settings.canDrawOverlays return true under Robolectric
+        org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(true)
+
+        val attachmentChanges = mutableListOf<Boolean>()
+        val controller = com.example.overlay.DynamicIslandOverlayController(
+            context = context,
+            onStopMonitoringRequested = {},
+            onAttachmentChanged = { attachmentChanges.add(it) }
+        )
+
+        val initialSnapshot = OverlayStateResolver.resolve(
+            phase1State = Phase1MonitoringState(
+                engineStatus = Phase1EngineStatus.ACTIVE,
+                connectionState = NetworkConnectionState(
+                    status = ConnectionStatus.CONNECTED,
+                    transport = NetworkTransport.WIFI,
+                    networkTypeLabel = "Wi-Fi",
+                    internetAvailability = InternetAvailability.VALIDATED
+                ),
+                trafficRate = TrafficRateSnapshot(
+                    downloadBytesPerSec = 1_500_000L,
+                    uploadBytesPerSec = 400_000L,
+                    isDeviceTrafficSupported = true
+                ),
+                stability = StabilityMetrics(status = LiveStabilityStatus.STABLE)
+            ),
+            snapshot = NetworkSnapshot(isOnline = true, isValidated = true, transport = NetworkTransport.WIFI, wifiRssiDbm = -52),
+            isOverlayEnabled = true,
+            isOverlayVisible = false,
+            isUsingNotificationFallback = false,
+            permissionStatus = OverlayPermissionStatus.GRANTED
+        )
+
+        assertTrue(controller.attach(initialSnapshot))
+        assertTrue(controller.isShowing())
+        assertTrue(attachmentChanges.contains(true))
+
+        // Re-attaching must reuse the single window instead of creating duplicates
+        assertTrue(controller.attach(initialSnapshot))
+        assertTrue(controller.isShowing())
+
+        controller.update(initialSnapshot.copy(compactStatusText = "↓ 2.50 MB/s"))
+        assertTrue(controller.isShowing())
+
+        controller.detach()
+        assertFalse(controller.isShowing())
+        assertEquals(false, attachmentChanges.last())
+    }
+
+    @Test
+    fun overlayController_refusesAttachWhenPermissionDenied() {
+        val context = ApplicationProvider.getApplicationContext<android.app.Application>()
+        org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(false)
+
+        val controller = com.example.overlay.DynamicIslandOverlayController(
+            context = context,
+            onStopMonitoringRequested = {}
+        )
+
+        val snapshot = OverlayStateResolver.resolve(
+            phase1State = Phase1MonitoringState(engineStatus = Phase1EngineStatus.ACTIVE),
+            snapshot = NetworkSnapshot(isOnline = true, isValidated = true, transport = NetworkTransport.WIFI),
+            isOverlayEnabled = true,
+            isOverlayVisible = false,
+            isUsingNotificationFallback = false,
+            permissionStatus = OverlayPermissionStatus.DENIED
+        )
+
+        assertFalse(controller.attach(snapshot))
+        assertFalse(controller.isShowing())
     }
 }

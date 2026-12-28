@@ -27,10 +27,17 @@ class OverlayPreferences(context: Context) {
         prefs.edit().putBoolean(KEY_PENDING_ENABLE, pending).apply()
     }
 
+    fun hasUserExplicitlyDisabled(): Boolean = prefs.getBoolean(KEY_USER_DISABLED, false)
+
+    fun setUserExplicitlyDisabled(disabled: Boolean) {
+        prefs.edit().putBoolean(KEY_USER_DISABLED, disabled).apply()
+    }
+
     companion object {
         private const val PREFS_NAME = "han_phase11_overlay_prefs"
         private const val KEY_OVERLAY_ENABLED = "overlay_enabled"
         private const val KEY_DISCLOSURE_SHOWN = "disclosure_shown"
         private const val KEY_PENDING_ENABLE = "pending_enable_after_grant"
+        private const val KEY_USER_DISABLED = "user_explicitly_disabled"
     }
 }

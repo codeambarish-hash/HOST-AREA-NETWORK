@@ -33,13 +33,16 @@ object OverlayStateResolver {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
             return OverlayPermissionStatus.GRANTED
         }
-        val canDraw = runCatching { Settings.canDrawOverlays(context) }
-            .onFailure { Log.w(TAG, "Settings.canDrawOverlays failed", it) }
-            .getOrDefault(false)
-        if (canDraw) return OverlayPermissionStatus.GRANTED
-
-        // Secondary strict AppOps check for Android builds where canDrawOverlays briefly lags after return.
-        // Only MODE_ALLOWED is accepted as granted.
+        val canDrawResult = runCatching { Settings.canDrawOverlays(context) }
+        if (canDrawResult.isSuccess) {
+            return if (canDrawResult.getOrDefault(false)) {
+                OverlayPermissionStatus.GRANTED
+            } else {
+                OverlayPermissionStatus.DENIED
+            }
+        }
+        Log.w(TAG, "Settings.canDrawOverlays threw; checking AppOps", canDrawResult.exceptionOrNull())
+        // Only fall back to strict AppOps MODE_ALLOWED when Settings.canDrawOverlays itself failed with an exception.
         return if (isSystemAlertWindowAllowedInAppOps(context)) {
             OverlayPermissionStatus.GRANTED
         } else {

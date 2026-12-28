@@ -241,6 +241,7 @@ fun SettingsScreen(
             item {
                 val overlayLabel = when {
                     overlayState.isOverlayEnabled && overlayState.isOverlayVisible -> "Active"
+                    overlayState.isOverlayEnabled && overlayState.permissionStatus == OverlayPermissionStatus.GRANTED -> "Starting"
                     overlayState.isOverlayEnabled && overlayState.isUsingNotificationFallback -> "Fallback"
                     overlayState.permissionStatus == OverlayPermissionStatus.DENIED -> "Permission"
                     overlayState.permissionStatus == OverlayPermissionStatus.UNSUPPORTED -> "Unsupported"

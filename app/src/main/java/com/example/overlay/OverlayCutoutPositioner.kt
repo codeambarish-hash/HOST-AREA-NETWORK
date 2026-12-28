@@ -32,7 +32,10 @@ object OverlayCutoutPositioner {
                     screenWidth = metrics.bounds.width()
                 }
                 val insets = metrics.windowInsets
-                statusBarTop = insets.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top
+                val metricsStatusTop = insets.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top
+                if (metricsStatusTop > 0) {
+                    statusBarTop = metricsStatusTop
+                }
                 val cutout = insets.displayCutout
                 cutoutSafeTop = cutout?.safeInsetTop ?: 0
                 cutoutRects = cutout?.boundingRects ?: emptyList()

@@ -57,6 +57,9 @@ class NetworkMonitoringService : Service() {
     @Volatile
     private var lastOverlayAttached: Boolean = false
 
+    @Volatile
+    private var isInForeground: Boolean = false
+
     override fun onCreate() {
         super.onCreate()
         overlayPrefs = OverlayPreferences(applicationContext)
@@ -91,6 +94,7 @@ class NetworkMonitoringService : Service() {
             }
             ACTION_STOP_OVERLAY -> {
                 overlayPrefs.setPendingEnableAfterGrant(false)
+                overlayPrefs.setUserExplicitlyDisabled(true)
                 overlayPrefs.setOverlayEnabled(false)
                 if (!BackgroundMonitoringManager.isForegroundServiceRunning) {
                     overlayController.detach()
@@ -117,11 +121,13 @@ class NetworkMonitoringService : Service() {
             }
             ACTION_START_OVERLAY -> {
                 overlayPrefs.setPendingEnableAfterGrant(false)
+                overlayPrefs.setUserExplicitlyDisabled(false)
                 overlayPrefs.setOverlayEnabled(true)
-                if (BackgroundMonitoringManager.isForegroundServiceRunning) {
+                if (isInForeground) {
                     val engine = HanMonitoringHolder.getEngine(applicationContext)
                     startOverlayObserverIfNeeded()
                     serviceScope.launch {
+                        syncOverlayWithSnapshot()
                         engine.start()
                         syncOverlayWithSnapshot()
                     }
@@ -130,7 +136,7 @@ class NetworkMonitoringService : Service() {
                 }
             }
             ACTION_REFRESH_OVERLAY -> {
-                if (!BackgroundMonitoringManager.isForegroundServiceRunning) {
+                if (!isInForeground) {
                     syncOverlayStateOnly()
                     stopSelf()
                     return START_NOT_STICKY
@@ -163,18 +169,25 @@ class NetworkMonitoringService : Service() {
             false
         }
 
-        if (!startedForeground) {
+        val startedAsPlainService = intent?.getBooleanExtra(EXTRA_PLAIN_SERVICE_START, false) == true
+        if (!startedForeground && !startedAsPlainService) {
+            isInForeground = false
+            BackgroundMonitoringManager.isForegroundServiceRunning = false
             stopSelf()
             return START_NOT_STICKY
         }
+
+        isInForeground = startedForeground
+        BackgroundMonitoringManager.isForegroundServiceRunning = startedForeground
 
         HanMonitoringHolder.setNotificationCallback { state ->
             updateNotificationSafely(state)
         }
 
-        BackgroundMonitoringManager.isForegroundServiceRunning = true
         startOverlayObserverIfNeeded()
         serviceScope.launch {
+            // Attach the floating capsule right away before waiting on engine Room session insert
+            syncOverlayWithSnapshot()
             engine.start()
             syncOverlayWithSnapshot()
         }
@@ -195,6 +208,7 @@ class NetworkMonitoringService : Service() {
         if (::overlayController.isInitialized) {
             overlayController.detach()
         }
+        isInForeground = false
         BackgroundMonitoringManager.isForegroundServiceRunning = false
         HanMonitoringHolder.setNotificationCallback(null)
         if (::overlayPrefs.isInitialized) {
@@ -282,6 +296,7 @@ class NetworkMonitoringService : Service() {
         overlayObserverJob?.cancel()
         overlayObserverJob = null
         overlayPrefs.setPendingEnableAfterGrant(false)
+        overlayPrefs.setUserExplicitlyDisabled(true)
         overlayPrefs.setOverlayEnabled(false)
         HanMonitoringHolder.setNotificationCallback(null)
         val engine = HanMonitoringHolder.getEngine(applicationContext)
@@ -296,6 +311,8 @@ class NetworkMonitoringService : Service() {
                     isOverlayVisible = false,
                     isUsingNotificationFallback = false
                 )
+                isInForeground = false
+                BackgroundMonitoringManager.isForegroundServiceRunning = false
                 runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
                     .onFailure { Log.w(TAG, "Failed to stop foreground notification", it) }
                 stopSelf()
@@ -331,6 +348,7 @@ class NetworkMonitoringService : Service() {
         const val ACTION_START_OVERLAY = "com.example.han.monitoring.ACTION_START_OVERLAY"
         const val ACTION_STOP_OVERLAY = "com.example.han.monitoring.ACTION_STOP_OVERLAY"
         const val ACTION_REFRESH_OVERLAY = "com.example.han.monitoring.ACTION_REFRESH_OVERLAY"
+        private const val EXTRA_PLAIN_SERVICE_START = "com.example.han.monitoring.EXTRA_PLAIN_SERVICE_START"
 
         fun start(context: Context) {
             val intent = Intent(context, NetworkMonitoringService::class.java).apply {
@@ -355,7 +373,17 @@ class NetworkMonitoringService : Service() {
                     .isSuccess
                 if (sent) return
             }
-            ContextCompat.startForegroundService(context, intent)
+            val startedForeground = runCatching {
+                ContextCompat.startForegroundService(context, intent)
+                true
+            }.onFailure {
+                Log.w(TAG, "startForegroundService failed for overlay; trying plain startService", it)
+            }.getOrDefault(false)
+            if (!startedForeground) {
+                intent.putExtra(EXTRA_PLAIN_SERVICE_START, true)
+                runCatching { context.startService(intent) }
+                    .onFailure { Log.w(TAG, "Fallback startService failed for overlay", it) }
+            }
         }
 
         fun stopOverlay(context: Context) {

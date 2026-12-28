@@ -46,11 +46,18 @@ class DynamicIslandOverlayController(
                 ?.getDisplay(Display.DEFAULT_DISPLAY)
             if (display != null) {
                 val windowCtx = runCatching {
-                    appContext.createWindowContext(
-                        display,
-                        WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                        null
-                    )
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        appContext.createWindowContext(
+                            display,
+                            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                            null
+                        )
+                    } else {
+                        appContext.createDisplayContext(display).createWindowContext(
+                            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                            null
+                        )
+                    }
                 }.onFailure {
                     Log.w(TAG, "createWindowContext failed; using application context", it)
                 }.getOrNull()
@@ -112,6 +119,34 @@ class DynamicIslandOverlayController(
             return false
         }
 
+        if (tryAttachWith(overlayCtx, wm, initialSnapshot)) {
+            return true
+        }
+
+        // Fallback: if a windowContext was rejected on an OEM ROM / emulator, retry with application WindowManager.
+        if (overlayCtx !== appContext) {
+            val fallbackWm = appContext.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+            if (fallbackWm != null) {
+                uiContext = appContext
+                windowManager = fallbackWm
+                if (tryAttachWith(appContext, fallbackWm, initialSnapshot)) {
+                    return true
+                }
+            }
+        }
+
+        rootView = null
+        layoutParams = null
+        isAttached = false
+        onAttachmentChanged(false)
+        return false
+    }
+
+    private fun tryAttachWith(
+        overlayCtx: Context,
+        wm: WindowManager,
+        initialSnapshot: OverlayUiSnapshot
+    ): Boolean {
         val placement = OverlayCutoutPositioner.calculate(overlayCtx, wm)
         currentPlacement = placement
         val view = buildCapsuleView(overlayCtx, placement)
@@ -127,14 +162,9 @@ class DynamicIslandOverlayController(
             update(initialSnapshot)
             onAttachmentChanged(true)
             true
-        }.getOrElse { error ->
-            Log.w(TAG, "Failed to attach floating overlay window", error)
-            rootView = null
-            layoutParams = null
-            isAttached = false
-            onAttachmentChanged(false)
-            false
-        }
+        }.onFailure { error ->
+            Log.w(TAG, "Failed to attach floating overlay window with ${overlayCtx.javaClass.simpleName}", error)
+        }.getOrDefault(false)
     }
 
     /**
@@ -283,6 +313,10 @@ class DynamicIslandOverlayController(
                 layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                // We already calculate exact y from statusBarTop + cutoutSafeTop; prevent double inset shifting.
+                fitInsetsTypes = 0
+            }
         }
     }
 
@@ -299,12 +333,12 @@ class DynamicIslandOverlayController(
         }
 
         // Compact capsule header row
-        val header = LinearLayout(appContext).apply {
+        val header = LinearLayout(viewContext).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
 
-        val brand = TextView(appContext).apply {
+        val brand = TextView(viewContext).apply {
             text = "HAN"
             setTextColor(COLOR_TEXT_PRIMARY)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
@@ -313,7 +347,7 @@ class DynamicIslandOverlayController(
         }
         header.addView(brand)
 
-        val dot = View(appContext).apply {
+        val dot = View(viewContext).apply {
             background = circleDrawable(COLOR_INACTIVE)
             layoutParams = LinearLayout.LayoutParams(dp(7f), dp(7f)).apply {
                 marginStart = dp(7f)
@@ -323,7 +357,7 @@ class DynamicIslandOverlayController(
         dotView = dot
         header.addView(dot)
 
-        val transport = TextView(appContext).apply {
+        val transport = TextView(viewContext).apply {
             text = "Wi-Fi"
             setTextColor(COLOR_TEXT_MUTED)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
@@ -338,7 +372,7 @@ class DynamicIslandOverlayController(
         compactTransportText = transport
         header.addView(transport)
 
-        val metric = TextView(appContext).apply {
+        val metric = TextView(viewContext).apply {
             text = "Monitoring Off"
             setTextColor(COLOR_TEXT_PRIMARY)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
@@ -351,7 +385,7 @@ class DynamicIslandOverlayController(
         root.addView(header)
 
         // Expanded details container (compact card — never covers full screen)
-        val expanded = LinearLayout(appContext).apply {
+        val expanded = LinearLayout(viewContext).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(
@@ -362,7 +396,7 @@ class DynamicIslandOverlayController(
             }
         }
 
-        val divider = View(appContext).apply {
+        val divider = View(viewContext).apply {
             setBackgroundColor(COLOR_BORDER)
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -373,32 +407,32 @@ class DynamicIslandOverlayController(
         }
         expanded.addView(divider)
 
-        val connRow = createDetailRow("Connection")
+        val connRow = createDetailRow(viewContext, "Connection")
         valueConnection = connRow.second
         expanded.addView(connRow.first)
 
-        val dlRow = createDetailRow("Download")
+        val dlRow = createDetailRow(viewContext, "Download")
         valueDownload = dlRow.second
         expanded.addView(dlRow.first)
 
-        val ulRow = createDetailRow("Upload")
+        val ulRow = createDetailRow(viewContext, "Upload")
         valueUpload = ulRow.second
         expanded.addView(ulRow.first)
 
-        val sigRow = createDetailRow("Signal")
+        val sigRow = createDetailRow(viewContext, "Signal")
         valueSignal = sigRow.second
         expanded.addView(sigRow.first)
 
-        val netRow = createDetailRow("Internet")
+        val netRow = createDetailRow(viewContext, "Internet")
         valueInternet = netRow.second
         expanded.addView(netRow.first)
 
-        val healthRow = createDetailRow("Health")
+        val healthRow = createDetailRow(viewContext, "Health")
         valueHealth = healthRow.second
         expanded.addView(healthRow.first)
 
         // Action row: Collapse | Open HAN | Stop
-        val actions = LinearLayout(appContext).apply {
+        val actions = LinearLayout(viewContext).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(
@@ -409,8 +443,8 @@ class DynamicIslandOverlayController(
             }
         }
 
-        actions.addView(createActionButton("Collapse", COLOR_TEXT_MUTED) { toggleExpanded() })
-        actions.addView(createActionButton("Open HAN", COLOR_TEXT_PRIMARY) {
+        actions.addView(createActionButton(viewContext, "Collapse", COLOR_TEXT_MUTED) { toggleExpanded() })
+        actions.addView(createActionButton(viewContext, "Open HAN", COLOR_TEXT_PRIMARY) {
             val openIntent = Intent(appContext, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
                 putExtra(HanWidgetIntents.EXTRA_NAV_DESTINATION, HanWidgetIntents.DEST_DASHBOARD)
@@ -419,7 +453,7 @@ class DynamicIslandOverlayController(
                 .onFailure { Log.w(TAG, "Failed to open HAN from overlay", it) }
             if (isExpanded) toggleExpanded()
         })
-        actions.addView(createActionButton("Stop", COLOR_DISCONNECTED) {
+        actions.addView(createActionButton(viewContext, "Stop", COLOR_DISCONNECTED) {
             onStopMonitoringRequested()
         })
 
@@ -430,19 +464,19 @@ class DynamicIslandOverlayController(
         return root
     }
 
-    private fun createDetailRow(label: String): Pair<LinearLayout, TextView> {
-        val row = LinearLayout(appContext).apply {
+    private fun createDetailRow(viewContext: Context, label: String): Pair<LinearLayout, TextView> {
+        val row = LinearLayout(viewContext).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, dp(3f), 0, dp(3f))
         }
-        val labelView = TextView(appContext).apply {
+        val labelView = TextView(viewContext).apply {
             text = label
             setTextColor(COLOR_TEXT_MUTED)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
-        val valueView = TextView(appContext).apply {
+        val valueView = TextView(viewContext).apply {
             text = "Unavailable"
             setTextColor(COLOR_TEXT_PRIMARY)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
@@ -455,8 +489,8 @@ class DynamicIslandOverlayController(
         return row to valueView
     }
 
-    private fun createActionButton(label: String, textColor: Int, onClick: () -> Unit): TextView {
-        return TextView(appContext).apply {
+    private fun createActionButton(viewContext: Context, label: String, textColor: Int, onClick: () -> Unit): TextView {
+        return TextView(viewContext).apply {
             text = label
             setTextColor(textColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
@@ -529,7 +563,7 @@ class DynamicIslandOverlayController(
         TypedValue.applyDimension(
             TypedValue.COMPLEX_UNIT_DIP,
             value,
-            appContext.resources.displayMetrics
+            uiContext.resources.displayMetrics
         ).toInt()
 
     companion object {

@@ -134,17 +134,16 @@ object BackgroundMonitoringManager {
             if (!rules.batteryConsciousMode && !isForegroundServiceRunning) {
                 runCatching {
                     NetworkMonitoringService.start(appContext)
-                    isForegroundServiceRunning = true
+                }.onFailure {
+                    android.util.Log.w("HanBgMonitoring", "Failed to start monitoring service", it)
                 }
             } else if (rules.batteryConsciousMode && isForegroundServiceRunning) {
                 NetworkMonitoringService.stop(appContext)
-                isForegroundServiceRunning = false
             }
         } else {
             cancelPeriodicAlertChecks(appContext)
             if (isForegroundServiceRunning) {
                 NetworkMonitoringService.stop(appContext)
-                isForegroundServiceRunning = false
             }
         }
     }
@@ -157,11 +156,11 @@ object BackgroundMonitoringManager {
         // Android restricts FGS starts from BOOT_COMPLETED on some OS versions / OEMs;
         // always schedule safe periodic WorkManager checks, and only launch FGS when allowed.
         if (!rules.batteryConsciousMode && !isForegroundServiceRunning) {
-            val launched = runCatching {
+            runCatching {
                 NetworkMonitoringService.start(appContext)
-                true
-            }.getOrDefault(false)
-            isForegroundServiceRunning = launched
+            }.onFailure {
+                android.util.Log.w("HanBgMonitoring", "Deferred FGS start on boot", it)
+            }
         }
     }
 

@@ -88,11 +88,13 @@ import com.example.monitoring.Phase1EngineStatus
 import com.example.monitoring.Phase1Formatters
 import com.example.monitoring.Phase1MonitoringState
 import com.example.monitoring.common.SignalIntelligence
+import com.example.overlay.OverlayUiSnapshot
 import com.example.ui.components.ActiveSpeedPointsChart
 import com.example.ui.components.BackgroundMonitoringToggleRow
 import com.example.ui.components.CompactDetailRow
 import com.example.ui.components.ExpandableInfoCard
 import com.example.ui.components.ExpandableRow
+import com.example.ui.components.FloatingOverlayQuickRow
 import com.example.ui.components.FreshnessBadge
 import com.example.ui.components.HanCard
 import com.example.ui.components.HanCompanyFooter
@@ -154,6 +156,11 @@ fun OverviewScreen(
     backgroundIntervalSec: Int = 5,
     onToggleBackgroundMonitoring: (Boolean) -> Unit = {},
     onNotificationPermissionDenied: () -> Unit = {},
+    overlayState: OverlayUiSnapshot = OverlayUiSnapshot(),
+    onToggleFloatingOverlay: (Boolean) -> Unit = {},
+    onOpenOverlaySettings: () -> Unit = {},
+    onMarkOverlayPending: () -> Unit = {},
+    onOverlaySettingsReturned: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val isTesting = speedTestState.phase.isActive || monitoringState == MonitoringState.RUNNING_ACTIVE_TEST
@@ -242,6 +249,17 @@ fun OverviewScreen(
                 NetworkStatusPill(
                     model = pillModel,
                     modifier = Modifier.padding(top = 2.dp, bottom = 2.dp)
+                )
+            }
+
+            // One-tap Floating Display (system-level Dynamic Island) control
+            item(key = "floating_overlay_quick_row") {
+                FloatingOverlayQuickRow(
+                    overlayState = overlayState,
+                    onToggleOverlay = onToggleFloatingOverlay,
+                    onOpenOverlaySettings = onOpenOverlaySettings,
+                    onMarkOverlayPending = onMarkOverlayPending,
+                    onOverlaySettingsReturned = onOverlaySettingsReturned
                 )
             }
 

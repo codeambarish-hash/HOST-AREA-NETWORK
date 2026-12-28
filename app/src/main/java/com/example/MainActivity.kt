@@ -719,7 +719,12 @@ private fun HanAppShell(
                             onToggleBackgroundMonitoring = { viewModel.setBackgroundMonitoringEnabled(it) },
                             onNotificationPermissionDenied = {
                                 viewModel.showFeedback("Permission required", FeedbackType.WARNING)
-                            }
+                            },
+                            overlayState = overlayState,
+                            onToggleFloatingOverlay = { viewModel.setFloatingOverlayEnabled(it) },
+                            onOpenOverlaySettings = { viewModel.openOverlayPermissionSettings() },
+                            onMarkOverlayPending = { viewModel.markOverlayEnablePending() },
+                            onOverlaySettingsReturned = { viewModel.onOverlaySettingsReturned() }
                         )
                     }
                     composable(HanRoutes.PLACES) {
