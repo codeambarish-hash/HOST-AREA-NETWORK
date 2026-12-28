@@ -117,6 +117,7 @@ import com.example.ui.screens.SignalPlacesScreen
 import com.example.ui.screens.SmartAlertsScreen
 import com.example.ui.screens.TestHistoryScreen
 import com.example.ui.screens.WifiAnalyzerScreen
+import com.example.ui.screens.WifiSecurityScreen
 import com.example.ui.theme.HanTheme
 import com.example.ui.theme.HanThemeExtras
 import com.example.ui.viewmodel.HanViewModel
@@ -139,6 +140,7 @@ object HanRoutes {
     const val DATA_USAGE = "data_usage"
     const val HEALTH_ASSISTANT = "health_assistant"
     const val PRODUCTION_READINESS = "production_readiness"
+    const val WIFI_SECURITY = "wifi_security"
 }
 
 private data class NavTab(
@@ -250,6 +252,10 @@ private fun HanAppShell(
                 navController.navigate(HanRoutes.SMART_ALERTS) { launchSingleTop = true }
                 onConsumeDeepLink()
             }
+            HanWidgetIntents.DEST_WIFI_SECURITY -> {
+                navController.navigate(HanRoutes.WIFI_SECURITY) { launchSingleTop = true }
+                onConsumeDeepLink()
+            }
             null -> Unit
             else -> onConsumeDeepLink()
         }
@@ -316,6 +322,7 @@ private fun HanAppShell(
     val phase9State by viewModel.phase9State.collectAsStateWithLifecycle()
     val phase10State by viewModel.phase10State.collectAsStateWithLifecycle()
     val overlayState by viewModel.overlayState.collectAsStateWithLifecycle()
+    val wifiSecurityState by viewModel.wifiSecurityState.collectAsStateWithLifecycle()
     val recoveryWarning by viewModel.recoveryWarning.collectAsStateWithLifecycle()
     val feedbackMessage by viewModel.feedbackMessage.collectAsStateWithLifecycle()
 
@@ -340,7 +347,8 @@ private fun HanAppShell(
         HanRoutes.SMART_ALERTS,
         HanRoutes.DATA_USAGE,
         HanRoutes.HEALTH_ASSISTANT,
-        HanRoutes.PRODUCTION_READINESS
+        HanRoutes.PRODUCTION_READINESS,
+        HanRoutes.WIFI_SECURITY
     )
 
     fun navigateTopLevel(route: String) {
@@ -377,6 +385,7 @@ private fun HanAppShell(
         HanRoutes.DATA_USAGE -> "Data Usage Analytics"
         HanRoutes.HEALTH_ASSISTANT -> "Health Assistant"
         HanRoutes.PRODUCTION_READINESS -> "Production Readiness"
+        HanRoutes.WIFI_SECURITY -> "Wi-Fi Security"
         else -> stringResource(R.string.app_name)
     }
 
@@ -724,7 +733,9 @@ private fun HanAppShell(
                             onToggleFloatingOverlay = { viewModel.setFloatingOverlayEnabled(it) },
                             onOpenOverlaySettings = { viewModel.openOverlayPermissionSettings() },
                             onMarkOverlayPending = { viewModel.markOverlayEnablePending() },
-                            onOverlaySettingsReturned = { viewModel.onOverlaySettingsReturned() }
+                            onOverlaySettingsReturned = { viewModel.onOverlaySettingsReturned() },
+                            wifiSecurityAssessment = wifiSecurityState.assessment,
+                            onOpenWifiSecurity = { navigateSecondary(HanRoutes.WIFI_SECURITY) }
                         )
                     }
                     composable(HanRoutes.PLACES) {
@@ -842,6 +853,7 @@ private fun HanAppShell(
                                 viewModel.showFeedback("Permission required", FeedbackType.WARNING)
                             },
                             onOpenSmartAlerts = { navigateSecondary(HanRoutes.SMART_ALERTS) },
+                            onOpenWifiSecurity = { navigateSecondary(HanRoutes.WIFI_SECURITY) },
                             onOpenDataUsage = { navigateSecondary(HanRoutes.DATA_USAGE) },
                             onOpenHealthAssistant = { navigateSecondary(HanRoutes.HEALTH_ASSISTANT) },
                             onOpenProductionReadiness = { navigateSecondary(HanRoutes.PRODUCTION_READINESS) },
@@ -1012,6 +1024,21 @@ private fun HanAppShell(
                             onApplyRecommendedBatteryIntervals = { viewModel.applyRecommendedBatteryIntervals() },
                             onRunDbIntegrityCheck = { viewModel.runDbIntegrityCheck() },
                             onCleanupExpiredData = { viewModel.cleanupExpiredData() }
+                        )
+                    }
+                    composable(HanRoutes.WIFI_SECURITY) {
+                        WifiSecurityScreen(
+                            state = wifiSecurityState,
+                            onUpdateSettings = { viewModel.updateWifiSecuritySettings(it) },
+                            onSetNetworkTrust = { key, name, trust ->
+                                viewModel.setWifiNetworkTrust(key, name, trust)
+                            },
+                            onClearHistory = { viewModel.clearWifiSecurityHistory() },
+                            onReassessNow = { viewModel.reassessWifiSecurityNow() },
+                            onDisconnectAttempted = { viewModel.recordWifiDisconnectAttempt() },
+                            onVerifyDisconnectState = { viewModel.verifyWifiDisconnectState() },
+                            onPermissionsChanged = { viewModel.refreshAllPermissions() },
+                            onBack = { navController.popBackStack() }
                         )
                     }
                 }

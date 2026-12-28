@@ -98,6 +98,15 @@ import com.example.health.NetworkHealthScorer
 import com.example.health.OneTapDiagnosisProgress
 import com.example.health.OneTapDiagnosisRunner
 import com.example.health.Phase9HealthUiState
+import com.example.security.WifiSecurityAssessment
+import com.example.security.WifiSecurityEngine
+import com.example.security.WifiSecurityEvent
+import com.example.security.WifiSecurityNotifier
+import com.example.security.WifiSecurityProtector
+import com.example.security.WifiSecuritySettings
+import com.example.security.WifiSecurityStore
+import com.example.security.WifiSecurityUiState
+import com.example.security.WifiTrustLevel
 import com.example.health.StabilityAnalyzer
 import com.example.production.BatteryPolicyManager
 import com.example.production.DataMaintenanceManager
@@ -371,6 +380,28 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
     val overlayState: StateFlow<OverlayUiSnapshot> = HanMonitoringHolder.overlayState
+
+    // Phase 13: Local Wi-Fi Security Intelligence & Protection
+    private val wifiSecurityStore = WifiSecurityStore(application)
+    private val wifiSecurityEngine = WifiSecurityEngine()
+    private val _wifiSecurityState = MutableStateFlow(
+        WifiSecurityUiState(
+            settings = wifiSecurityStore.loadSettings(),
+            knownNetworks = wifiSecurityStore.loadBaselines().values.sortedByDescending { it.lastSeenMillis },
+            history = wifiSecurityStore.loadHistory(),
+            isLocationPermissionGranted = HanPermissionManager.inspect(application).location.isGranted,
+            isNotificationPermissionGranted = WifiSecurityNotifier.hasNotificationPermission(application),
+            isDeviceOwnerManaged = WifiSecurityProtector.isDeviceOwnerManaged(application)
+        )
+    )
+    val wifiSecurityState: StateFlow<WifiSecurityUiState> = _wifiSecurityState.asStateFlow()
+    private var prevSecNetworkKey: String? = null
+    private var prevSecGateway: String? = null
+    private var prevSecDns: List<String> = emptyList()
+    private var prevSecBssid: String? = null
+    private var recentUnexpectedDisconnects = 0
+    private var lastDisconnectWindowStartMillis = 0L
+    private var lastRecordedSecFingerprint: String? = null
 
     // Centralized lifecycle-aware Android permission snapshot
     private val _permanentlyDeniedKeys = MutableStateFlow<Set<String>>(emptySet())
@@ -987,6 +1018,27 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
+        // Update Phase 13 Wi-Fi security assessment from existing snapshot & disconnect streams
+        viewModelScope.launch(Dispatchers.IO) {
+            snapshot.collect { snap ->
+                evaluateWifiSecurity(snap, forceAlert = false)
+            }
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            phase1Engine.events.collect { event ->
+                if (event.eventType == NetworkEventTypes.CONNECTION_LOST ||
+                    event.eventType == NetworkEventTypes.REPEATED_DISCONNECTION
+                ) {
+                    val now = System.currentTimeMillis()
+                    if (now - lastDisconnectWindowStartMillis > 10L * 60_000L) {
+                        recentUnexpectedDisconnects = 0
+                        lastDisconnectWindowStartMillis = now
+                    }
+                    recentUnexpectedDisconnects += 1
+                    evaluateWifiSecurity(snapshot.value, forceAlert = false)
+                }
+            }
+        }
         // Update home screen widgets on transport transitions (Room events owned by Phase 1 engine)
         viewModelScope.launch(Dispatchers.IO) {
             snapshot
@@ -1589,6 +1641,18 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
 
         // Sync overlay permission & foreground service state
         refreshOverlayPermissionAndState()
+
+        // Sync Phase 13 permission indicators immediately
+        _wifiSecurityState.update {
+            it.copy(
+                isLocationPermissionGranted = finalSnapshot.location.isGranted,
+                isNotificationPermissionGranted = WifiSecurityNotifier.hasNotificationPermission(ctx),
+                isDeviceOwnerManaged = WifiSecurityProtector.isDeviceOwnerManaged(ctx)
+            )
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            evaluateWifiSecurity(snapshot.value, forceAlert = false)
+        }
     }
 
     fun markPermissionPermanentlyDenied(key: String) {
@@ -3560,6 +3624,211 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
             feedbackManager.showInfo(
                 if (deleted > 0) "Cleaned $deleted expired record(s)" else "No expired records found"
             )
+        }
+    }
+
+    // --- Phase 13: Wi-Fi Security Intelligence & Protection ---
+
+    private fun evaluateWifiSecurity(snap: com.example.data.telemetry.NetworkSnapshot, forceAlert: Boolean) {
+        val ctx = getApplication<Application>()
+        val settings = _wifiSecurityState.value.settings
+        if (!settings.monitoringEnabled) return
+
+        val key = wifiSecurityEngine.deriveNetworkKey(snap)
+        val existingBaseline = if (snap.wifiConnected) wifiSecurityStore.getBaseline(key) else null
+        val assessment = wifiSecurityEngine.evaluate(
+            WifiSecurityEngine.EvaluationInput(
+                snapshot = snap,
+                baseline = existingBaseline,
+                previousGateway = prevSecGateway,
+                previousDnsServers = prevSecDns,
+                previousBssid = prevSecBssid,
+                previousNetworkKey = prevSecNetworkKey,
+                recentUnexpectedDisconnectCount = recentUnexpectedDisconnects
+            )
+        )
+
+        if (snap.wifiConnected) {
+            wifiSecurityStore.recordObservation(
+                networkKey = key,
+                displayName = assessment.displayName,
+                gateway = snap.gatewayAddress,
+                dnsServers = snap.dnsServers,
+                securityType = snap.wifiSecurityType,
+                bssid = snap.wifiBssid
+            )
+            prevSecNetworkKey = key
+            prevSecGateway = snap.gatewayAddress
+            prevSecDns = snap.dnsServers
+            prevSecBssid = snap.wifiBssid
+        } else if (prevSecNetworkKey != null) {
+            WifiSecurityNotifier.dismissAlert(ctx)
+            prevSecNetworkKey = null
+            prevSecGateway = null
+            prevSecDns = emptyList()
+            prevSecBssid = null
+            lastRecordedSecFingerprint = null
+        }
+
+        val score = assessment.riskScore
+        val exceedsThreshold = score != null && score >= settings.riskThreshold
+        val trustedMinorOnly = assessment.trustLevel == WifiTrustLevel.TRUSTED &&
+            settings.quietAlertsWhenTrusted &&
+            !assessment.riskLevel.isHighOrCritical
+
+        var historyUpdated = _wifiSecurityState.value.history
+        val shouldLogEvent = snap.wifiConnected &&
+            assessment.findings.isNotEmpty() &&
+            assessment.alertFingerprint != lastRecordedSecFingerprint
+
+        var alertResult = "None"
+        var actionLabel = "Monitored"
+
+        if (exceedsThreshold && !trustedMinorOnly) {
+            val shouldNotify = forceAlert || (
+                settings.threatAlertsEnabled &&
+                    wifiSecurityStore.shouldNotifyWithCooldown(
+                        fingerprint = assessment.alertFingerprint,
+                        cooldownMinutes = settings.cooldownMinutes
+                    )
+                )
+            if (shouldNotify) {
+                val posted = WifiSecurityNotifier.postSecurityAlert(ctx, assessment)
+                actionLabel = if (settings.automaticProtectionEnabled) "Auto-Protect Prompt" else "Alert Sent"
+                alertResult = if (posted) "Notified" else "Alert suppressed (no permission)"
+            }
+            if (settings.automaticProtectionEnabled && assessment.riskLevel.isHighOrCritical) {
+                actionLabel = "Disconnect Recommended"
+                alertResult = if (WifiSecurityProtector.isWifiCurrentlyConnected(ctx)) {
+                    "User action required (Android restriction)"
+                } else {
+                    "Disconnected"
+                }
+            }
+        }
+
+        if (shouldLogEvent) {
+            lastRecordedSecFingerprint = assessment.alertFingerprint
+            val event = WifiSecurityEvent(
+                id = "${System.currentTimeMillis()}_${assessment.networkKey}",
+                timestampMillis = assessment.assessedAtMillis,
+                networkKey = assessment.networkKey,
+                networkDisplayName = assessment.displayName,
+                riskScore = assessment.riskScore,
+                riskLevel = assessment.riskLevel,
+                conditionSummary = assessment.findings.joinToString("; ") { it.title },
+                protectiveAction = actionLabel,
+                actionResult = alertResult
+            )
+            historyUpdated = wifiSecurityStore.appendHistoryEvent(event)
+        }
+
+        _wifiSecurityState.update {
+            it.copy(
+                assessment = assessment,
+                knownNetworks = wifiSecurityStore.loadBaselines().values.sortedByDescending { b -> b.lastSeenMillis },
+                history = historyUpdated,
+                lastDisconnectResult = if (!snap.wifiConnected && it.lastDisconnectResult != null) {
+                    it.lastDisconnectResult.copy(
+                        isDisconnectedConfirmed = true,
+                        requiresUserAction = false,
+                        statusLabel = "Disconnected",
+                        detail = "Wi-Fi disconnection confirmed by Android."
+                    )
+                } else {
+                    it.lastDisconnectResult
+                },
+                isLocationPermissionGranted = snap.hasLocationPermission,
+                isNotificationPermissionGranted = WifiSecurityNotifier.hasNotificationPermission(ctx),
+                isDeviceOwnerManaged = WifiSecurityProtector.isDeviceOwnerManaged(ctx)
+            )
+        }
+    }
+
+    fun updateWifiSecuritySettings(newSettings: WifiSecuritySettings) {
+        wifiSecurityStore.saveSettings(newSettings)
+        _wifiSecurityState.update { it.copy(settings = newSettings) }
+        if (newSettings.monitoringEnabled) {
+            reassessWifiSecurityNow()
+        }
+        feedbackManager.showSuccess("Security settings updated")
+    }
+
+    fun setWifiNetworkTrust(networkKey: String, displayName: String, trustLevel: WifiTrustLevel) {
+        wifiSecurityStore.setTrustLevel(networkKey, displayName, trustLevel)
+        _wifiSecurityState.update {
+            it.copy(
+                knownNetworks = wifiSecurityStore.loadBaselines().values.sortedByDescending { b -> b.lastSeenMillis }
+            )
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            evaluateWifiSecurity(snapshot.value, forceAlert = false)
+        }
+        feedbackManager.showInfo("Marked as ${trustLevel.label}")
+    }
+
+    fun clearWifiSecurityHistory() {
+        wifiSecurityStore.clearHistory()
+        lastRecordedSecFingerprint = null
+        _wifiSecurityState.update { it.copy(history = emptyList()) }
+        feedbackManager.showSuccess("Security history cleared")
+    }
+
+    fun reassessWifiSecurityNow() {
+        viewModelScope.launch(Dispatchers.IO) {
+            refreshTelemetryNow(force = true)
+            evaluateWifiSecurity(snapshot.value, forceAlert = false)
+        }
+    }
+
+    fun recordWifiDisconnectAttempt() {
+        val current = _wifiSecurityState.value.assessment
+        viewModelScope.launch(Dispatchers.IO) {
+            val event = WifiSecurityEvent(
+                id = "${System.currentTimeMillis()}_disconnect",
+                timestampMillis = System.currentTimeMillis(),
+                networkKey = current.networkKey,
+                networkDisplayName = current.displayName,
+                riskScore = current.riskScore,
+                riskLevel = current.riskLevel,
+                conditionSummary = current.findings.firstOrNull()?.title ?: "Manual disconnect requested",
+                protectiveAction = "Open Android Internet Settings",
+                actionResult = "Awaiting user confirmation"
+            )
+            val updated = wifiSecurityStore.appendHistoryEvent(event)
+            _wifiSecurityState.update { it.copy(history = updated) }
+        }
+    }
+
+    fun verifyWifiDisconnectState() {
+        val ctx = getApplication<Application>()
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = WifiSecurityProtector.verifyDisconnectState(ctx)
+            val current = _wifiSecurityState.value.assessment
+            val event = WifiSecurityEvent(
+                id = "${System.currentTimeMillis()}_verify",
+                timestampMillis = System.currentTimeMillis(),
+                networkKey = current.networkKey,
+                networkDisplayName = current.displayName,
+                riskScore = current.riskScore,
+                riskLevel = current.riskLevel,
+                conditionSummary = "Connection state verified",
+                protectiveAction = "Verify Disconnect",
+                actionResult = result.statusLabel
+            )
+            val updated = wifiSecurityStore.appendHistoryEvent(event)
+            _wifiSecurityState.update {
+                it.copy(
+                    lastDisconnectResult = result,
+                    history = updated
+                )
+            }
+            if (result.isDisconnectedConfirmed) {
+                WifiSecurityNotifier.dismissAlert(ctx)
+                feedbackManager.showSuccess("Disconnected")
+            } else {
+                feedbackManager.showWarning("Still connected — user action required")
+            }
         }
     }
 

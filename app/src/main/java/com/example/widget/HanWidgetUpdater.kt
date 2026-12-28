@@ -27,6 +27,7 @@ object HanWidgetIntents {
     const val DEST_WIFI = "wifi"
     const val DEST_HISTORY = "history"
     const val DEST_ALERTS = "alerts"
+    const val DEST_WIFI_SECURITY = "wifi_security"
 
     const val ACTION_REFRESH_WIDGETS = "com.example.han.widget.ACTION_REFRESH"
     const val ACTION_START_SPEED_TEST = "com.example.han.widget.ACTION_START_SPEED_TEST"

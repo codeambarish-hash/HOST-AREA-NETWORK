@@ -89,7 +89,9 @@ import com.example.monitoring.Phase1Formatters
 import com.example.monitoring.Phase1MonitoringState
 import com.example.monitoring.common.SignalIntelligence
 import com.example.overlay.OverlayUiSnapshot
+import com.example.security.WifiSecurityAssessment
 import com.example.ui.components.ActiveSpeedPointsChart
+import com.example.ui.components.WifiSecuritySummaryCard
 import com.example.ui.components.BackgroundMonitoringToggleRow
 import com.example.ui.components.CompactDetailRow
 import com.example.ui.components.ExpandableInfoCard
@@ -161,6 +163,8 @@ fun OverviewScreen(
     onOpenOverlaySettings: () -> Unit = {},
     onMarkOverlayPending: () -> Unit = {},
     onOverlaySettingsReturned: () -> Unit = {},
+    wifiSecurityAssessment: WifiSecurityAssessment = WifiSecurityAssessment(),
+    onOpenWifiSecurity: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val isTesting = speedTestState.phase.isActive || monitoringState == MonitoringState.RUNNING_ACTIVE_TEST
@@ -260,6 +264,14 @@ fun OverviewScreen(
                     onOpenOverlaySettings = onOpenOverlaySettings,
                     onMarkOverlayPending = onMarkOverlayPending,
                     onOverlaySettingsReturned = onOverlaySettingsReturned
+                )
+            }
+
+            // Phase 13 Wi-Fi Security summary (Progressive Disclosure)
+            item(key = "wifi_security_summary") {
+                WifiSecuritySummaryCard(
+                    assessment = wifiSecurityAssessment,
+                    onOpenDetails = onOpenWifiSecurity
                 )
             }
 

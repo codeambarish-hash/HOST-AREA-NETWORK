@@ -98,6 +98,7 @@ fun SettingsScreen(
     onNetworkAlertsChange: (Boolean) -> Unit = {},
     onNotificationPermissionDenied: () -> Unit = {},
     onOpenSmartAlerts: () -> Unit = {},
+    onOpenWifiSecurity: () -> Unit = {},
     onOpenDataUsage: () -> Unit = {},
     onOpenHealthAssistant: () -> Unit = {},
     onOpenProductionReadiness: () -> Unit = {},
@@ -264,6 +265,31 @@ fun SettingsScreen(
             }
 
             // Feature shortcuts (compact single-row cards)
+            item {
+                HanCard(modifier = Modifier.testTag("settings_wifi_security_card")) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "Wi-Fi Security & Protection",
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Button(
+                            onClick = onOpenWifiSecurity,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("settings_open_wifi_security_btn")
+                        ) {
+                            Text("Open")
+                        }
+                    }
+                }
+            }
+
             item {
                 HanCard(modifier = Modifier.testTag("settings_smart_alerts_card")) {
                     Row(
