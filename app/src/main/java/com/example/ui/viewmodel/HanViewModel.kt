@@ -3660,7 +3660,9 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
                 gateway = snap.gatewayAddress,
                 dnsServers = snap.dnsServers,
                 securityType = snap.wifiSecurityType,
-                bssid = snap.wifiBssid
+                bssid = snap.wifiBssid,
+                riskScore = assessment.riskScore,
+                riskLevel = assessment.riskLevel
             )
             prevSecNetworkKey = key
             prevSecGateway = snap.gatewayAddress
@@ -3776,6 +3778,16 @@ class HanViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setWifiNetworkTrust(networkKey: String, displayName: String, trustLevel: WifiTrustLevel) {
         setWifiNetworkClassification(networkKey, displayName, trustLevel.toNetworkType())
+    }
+
+    fun removeSavedWifiNetwork(networkKey: String) {
+        wifiSecurityStore.removeBaseline(networkKey)
+        _wifiSecurityState.update {
+            it.copy(
+                knownNetworks = wifiSecurityStore.loadBaselines().values.sortedByDescending { b -> b.lastSeenMillis }
+            )
+        }
+        feedbackManager.showInfo("Saved network removed")
     }
 
     fun clearWifiSecurityHistory() {

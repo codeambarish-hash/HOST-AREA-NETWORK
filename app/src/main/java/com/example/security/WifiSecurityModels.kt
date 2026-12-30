@@ -97,7 +97,9 @@ data class WifiNetworkBaseline(
     val knownDnsServers: Set<String> = emptySet(),
     val knownSecurityTypes: Set<String> = emptySet(),
     val knownBssids: Set<String> = emptySet(),
-    val lastSeenMillis: Long = 0L
+    val lastSeenMillis: Long = 0L,
+    val lastRiskScore: Int? = null,
+    val lastRiskLevel: WifiRiskLevel = WifiRiskLevel.UNKNOWN
 )
 
 /**

@@ -99,6 +99,7 @@ fun SettingsScreen(
     onNotificationPermissionDenied: () -> Unit = {},
     onOpenSmartAlerts: () -> Unit = {},
     onOpenWifiSecurity: () -> Unit = {},
+    onOpenSavedWifiNetworks: () -> Unit = {},
     onOpenDataUsage: () -> Unit = {},
     onOpenHealthAssistant: () -> Unit = {},
     onOpenProductionReadiness: () -> Unit = {},
@@ -283,6 +284,31 @@ fun SettingsScreen(
                             modifier = Modifier
                                 .height(48.dp)
                                 .testTag("settings_open_wifi_security_btn")
+                        ) {
+                            Text("Open")
+                        }
+                    }
+                }
+            }
+
+            item {
+                HanCard(modifier = Modifier.testTag("settings_saved_wifi_card")) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "Saved Wi-Fi Networks",
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Button(
+                            onClick = onOpenSavedWifiNetworks,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("settings_open_saved_wifi_btn")
                         ) {
                             Text("Open")
                         }

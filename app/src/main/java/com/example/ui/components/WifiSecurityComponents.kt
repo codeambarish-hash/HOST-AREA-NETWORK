@@ -60,6 +60,41 @@ fun wifiNetworkTypeIcon(type: WifiNetworkType): ImageVector = when (type) {
     WifiNetworkType.UNKNOWN -> Icons.Filled.Security
 }
 
+@Composable
+fun wifiNetworkTypeColor(type: WifiNetworkType): Color {
+    val semantic = HanThemeExtras.semanticColors
+    return when (type) {
+        WifiNetworkType.TRUSTED_PERSONAL -> semantic.success
+        WifiNetworkType.PUBLIC -> semantic.warning
+        WifiNetworkType.UNKNOWN -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+}
+
+/**
+ * Compact pill badge displaying a network ownership classification (Trusted / Public / Unknown).
+ */
+@Composable
+fun WifiClassificationBadge(
+    type: WifiNetworkType,
+    modifier: Modifier = Modifier
+) {
+    val color = wifiNetworkTypeColor(type)
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = color.copy(alpha = 0.14f),
+        border = BorderStroke(1.dp, color.copy(alpha = 0.35f)),
+        modifier = modifier
+    ) {
+        Text(
+            text = type.shortLabel,
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = color,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            maxLines = 1
+        )
+    }
+}
+
 /**
  * Compact pill badge displaying a Phase 13 / 13.1 Wi-Fi risk classification.
  */
@@ -98,6 +133,8 @@ fun WifiRiskBadge(
 fun WifiSecuritySummaryCard(
     assessment: WifiSecurityAssessment,
     onOpenDetails: () -> Unit,
+    onClassifyClick: (() -> Unit)? = null,
+    onOpenSavedNetworks: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val accent = wifiRiskColor(assessment.riskLevel)
@@ -175,6 +212,34 @@ fun WifiSecuritySummaryCard(
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
+                }
+            }
+
+            if (onOpenSavedNetworks != null || (onClassifyClick != null && assessment.isConnectedToWifi)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (onClassifyClick != null && assessment.isConnectedToWifi) {
+                        TextButton(
+                            onClick = onClassifyClick,
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("wifi_summary_classify_button")
+                        ) {
+                            Text("Classify", style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                    if (onOpenSavedNetworks != null) {
+                        TextButton(
+                            onClick = onOpenSavedNetworks,
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("wifi_summary_saved_networks_button")
+                        ) {
+                            Text("Saved Networks", style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
                 }
             }
         }

@@ -315,4 +315,38 @@ class HanPhase13WifiSecurityTest {
         assertEquals(Settings.Panel.ACTION_INTERNET_CONNECTIVITY, intents.first().action)
         assertTrue(intents.any { it.action == Settings.ACTION_WIFI_SETTINGS })
     }
+
+    @Test
+    fun savedWifiRiskScorePersistenceAndRemoval() {
+        val ctx = ApplicationProvider.getApplicationContext<Application>()
+        val store = WifiSecurityStore(ctx)
+        val snap = baseWifiSnapshot(ssid = "Airport_Public", bssid = "aa:bb:cc:dd:ee:02", security = "Open")
+        val key = keyFor(snap)
+
+        val saved = store.recordObservation(
+            networkKey = key,
+            displayName = "Airport_Public",
+            gateway = snap.gatewayAddress,
+            dnsServers = snap.dnsServers,
+            securityType = snap.wifiSecurityType,
+            bssid = snap.wifiBssid,
+            riskScore = 64,
+            riskLevel = WifiRiskLevel.HIGH
+        )
+        assertEquals(64, saved.lastRiskScore)
+        assertEquals(WifiRiskLevel.HIGH, saved.lastRiskLevel)
+
+        val reloaded = store.getBaseline(key)
+        assertNotNull(reloaded)
+        assertEquals(64, reloaded!!.lastRiskScore)
+        assertEquals(WifiRiskLevel.HIGH, reloaded.lastRiskLevel)
+
+        store.setNetworkClassification(key, "Airport_Public", WifiNetworkType.PUBLIC)
+        val classified = store.getBaseline(key)
+        assertEquals(WifiNetworkType.PUBLIC, classified?.networkType)
+        assertEquals(64, classified?.lastRiskScore)
+
+        store.removeBaseline(key)
+        assertNull(store.getBaseline(key))
+    }
 }

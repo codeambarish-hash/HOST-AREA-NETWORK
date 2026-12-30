@@ -101,6 +101,8 @@ import com.example.ui.components.HomeScreenWidgetsSheet
 import com.example.ui.components.PlaceDetailBottomSheet
 import com.example.ui.components.SaveCurrentMeasurementBottomSheet
 import com.example.ui.components.SaveOrEditPlaceBottomSheet
+import com.example.ui.components.WifiClassificationBottomSheet
+import com.example.ui.components.WifiClassificationTarget
 import com.example.ui.screens.DataUsageScreen
 import com.example.ui.screens.DiagnosticsScreen
 import com.example.ui.screens.FloorPlanHeatmapScreen
@@ -112,6 +114,7 @@ import com.example.ui.screens.OptimizationScreen
 import com.example.ui.screens.OptimizeNetworkConfirmationDialog
 import com.example.ui.screens.OverviewScreen
 import com.example.ui.screens.ProductionReadinessScreen
+import com.example.ui.screens.SavedWifiNetworksScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SignalPlacesScreen
 import com.example.ui.screens.SmartAlertsScreen
@@ -141,6 +144,7 @@ object HanRoutes {
     const val HEALTH_ASSISTANT = "health_assistant"
     const val PRODUCTION_READINESS = "production_readiness"
     const val WIFI_SECURITY = "wifi_security"
+    const val SAVED_WIFI_NETWORKS = "saved_wifi_networks"
 }
 
 private data class NavTab(
@@ -330,6 +334,7 @@ private fun HanAppShell(
     var showSaveCurrentMeasurementSheet by remember { mutableStateOf(false) }
     var showOptimizeConfirmDialog by remember { mutableStateOf(false) }
     var showWidgetsSheet by remember { mutableStateOf(false) }
+    var showClassifyCurrentWifiSheet by remember { mutableStateOf(false) }
     var editingPlace by remember { mutableStateOf<SignalPlace?>(null) }
     var inspectedPlaceId by remember { mutableStateOf<String?>(null) }
 
@@ -348,7 +353,8 @@ private fun HanAppShell(
         HanRoutes.DATA_USAGE,
         HanRoutes.HEALTH_ASSISTANT,
         HanRoutes.PRODUCTION_READINESS,
-        HanRoutes.WIFI_SECURITY
+        HanRoutes.WIFI_SECURITY,
+        HanRoutes.SAVED_WIFI_NETWORKS
     )
 
     fun navigateTopLevel(route: String) {
@@ -386,6 +392,7 @@ private fun HanAppShell(
         HanRoutes.HEALTH_ASSISTANT -> "Health Assistant"
         HanRoutes.PRODUCTION_READINESS -> "Production Readiness"
         HanRoutes.WIFI_SECURITY -> "Wi-Fi Security"
+        HanRoutes.SAVED_WIFI_NETWORKS -> "Saved Wi-Fi Networks"
         else -> stringResource(R.string.app_name)
     }
 
@@ -735,7 +742,9 @@ private fun HanAppShell(
                             onMarkOverlayPending = { viewModel.markOverlayEnablePending() },
                             onOverlaySettingsReturned = { viewModel.onOverlaySettingsReturned() },
                             wifiSecurityAssessment = wifiSecurityState.assessment,
-                            onOpenWifiSecurity = { navigateSecondary(HanRoutes.WIFI_SECURITY) }
+                            onOpenWifiSecurity = { navigateSecondary(HanRoutes.WIFI_SECURITY) },
+                            onClassifyCurrentWifi = { showClassifyCurrentWifiSheet = true },
+                            onOpenSavedWifiNetworks = { navigateSecondary(HanRoutes.SAVED_WIFI_NETWORKS) }
                         )
                     }
                     composable(HanRoutes.PLACES) {
@@ -854,6 +863,7 @@ private fun HanAppShell(
                             },
                             onOpenSmartAlerts = { navigateSecondary(HanRoutes.SMART_ALERTS) },
                             onOpenWifiSecurity = { navigateSecondary(HanRoutes.WIFI_SECURITY) },
+                            onOpenSavedWifiNetworks = { navigateSecondary(HanRoutes.SAVED_WIFI_NETWORKS) },
                             onOpenDataUsage = { navigateSecondary(HanRoutes.DATA_USAGE) },
                             onOpenHealthAssistant = { navigateSecondary(HanRoutes.HEALTH_ASSISTANT) },
                             onOpenProductionReadiness = { navigateSecondary(HanRoutes.PRODUCTION_READINESS) },
@@ -1038,6 +1048,18 @@ private fun HanAppShell(
                             onDisconnectAttempted = { viewModel.recordWifiDisconnectAttempt() },
                             onVerifyDisconnectState = { viewModel.verifyWifiDisconnectState() },
                             onPermissionsChanged = { viewModel.refreshAllPermissions() },
+                            onOpenSavedNetworks = { navigateSecondary(HanRoutes.SAVED_WIFI_NETWORKS) },
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+                    composable(HanRoutes.SAVED_WIFI_NETWORKS) {
+                        SavedWifiNetworksScreen(
+                            state = wifiSecurityState,
+                            onClassifyNetwork = { key, name, networkType ->
+                                viewModel.setWifiNetworkClassification(key, name, networkType)
+                            },
+                            onRemoveNetwork = { key -> viewModel.removeSavedWifiNetwork(key) },
+                            onOpenSecurityDetails = { navigateSecondary(HanRoutes.WIFI_SECURITY) },
                             onBack = { navController.popBackStack() }
                         )
                     }
@@ -1061,6 +1083,26 @@ private fun HanAppShell(
         HomeScreenWidgetsSheet(
             onDismiss = { showWidgetsSheet = false },
             onShowFeedback = { msg, type -> viewModel.showFeedback(msg, type) }
+        )
+    }
+
+    if (showClassifyCurrentWifiSheet && wifiSecurityState.assessment.isConnectedToWifi) {
+        val current = wifiSecurityState.assessment
+        WifiClassificationBottomSheet(
+            target = WifiClassificationTarget(
+                networkKey = current.networkKey,
+                displayName = current.displayName,
+                securityLabel = current.securityLabel,
+                riskScore = current.riskScore,
+                riskLevel = current.riskLevel,
+                currentType = current.networkType,
+                isCurrentlyConnected = true
+            ),
+            onConfirm = { newType ->
+                viewModel.setWifiNetworkClassification(current.networkKey, current.displayName, newType)
+                showClassifyCurrentWifiSheet = false
+            },
+            onDismiss = { showClassifyCurrentWifiSheet = false }
         )
     }
 

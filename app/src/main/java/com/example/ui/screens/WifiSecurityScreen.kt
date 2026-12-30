@@ -66,6 +66,8 @@ import com.example.security.WifiSecurityUiState
 import com.example.ui.components.CompactDetailRow
 import com.example.ui.components.CompactPermissionBanner
 import com.example.ui.components.ExpandableInfoCard
+import com.example.ui.components.WifiClassificationBottomSheet
+import com.example.ui.components.WifiClassificationTarget
 import com.example.ui.components.WifiRiskBadge
 import com.example.ui.components.formatTimestamp
 import com.example.ui.components.wifiNetworkTypeIcon
@@ -87,6 +89,7 @@ fun WifiSecurityScreen(
     onDisconnectAttempted: () -> Unit,
     onVerifyDisconnectState: () -> Unit,
     onPermissionsChanged: () -> Unit,
+    onOpenSavedNetworks: () -> Unit = {},
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -96,6 +99,7 @@ fun WifiSecurityScreen(
     val settings = state.settings
     val accent = wifiRiskColor(assessment.riskLevel)
     var showClearHistoryDialog by remember { mutableStateOf(false) }
+    var showClassifySheet by remember { mutableStateOf(false) }
 
     val disconnectSettingsLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
@@ -238,6 +242,34 @@ fun WifiSecurityScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurface
                         )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (assessment.isConnectedToWifi) {
+                                OutlinedButton(
+                                    onClick = { showClassifySheet = true },
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .testTag("wifi_security_open_classify_sheet_btn")
+                                ) {
+                                    Text("Classify Wi-Fi", maxLines = 1)
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = onOpenSavedNetworks,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("wifi_security_open_saved_networks_btn")
+                            ) {
+                                Text("Saved Networks (${state.knownNetworks.size})", maxLines = 1)
+                            }
+                        }
                     }
                 }
             }
@@ -734,6 +766,25 @@ fun WifiSecurityScreen(
                     Text("Cancel")
                 }
             }
+        )
+    }
+
+    if (showClassifySheet && assessment.isConnectedToWifi) {
+        WifiClassificationBottomSheet(
+            target = WifiClassificationTarget(
+                networkKey = assessment.networkKey,
+                displayName = assessment.displayName,
+                securityLabel = assessment.securityLabel,
+                riskScore = assessment.riskScore,
+                riskLevel = assessment.riskLevel,
+                currentType = assessment.networkType,
+                isCurrentlyConnected = true
+            ),
+            onConfirm = { newType ->
+                onClassifyNetwork(assessment.networkKey, assessment.displayName, newType)
+                showClassifySheet = false
+            },
+            onDismiss = { showClassifySheet = false }
         )
     }
 }

@@ -163,6 +163,8 @@ fun OverviewScreen(
     onOverlaySettingsReturned: () -> Unit = {},
     wifiSecurityAssessment: WifiSecurityAssessment = WifiSecurityAssessment(),
     onOpenWifiSecurity: () -> Unit = {},
+    onClassifyCurrentWifi: (() -> Unit)? = null,
+    onOpenSavedWifiNetworks: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val isTesting = speedTestState.phase.isActive || monitoringState == MonitoringState.RUNNING_ACTIVE_TEST
@@ -232,7 +234,9 @@ fun OverviewScreen(
             item(key = "wifi_security_summary") {
                 WifiSecuritySummaryCard(
                     assessment = wifiSecurityAssessment,
-                    onOpenDetails = onOpenWifiSecurity
+                    onOpenDetails = onOpenWifiSecurity,
+                    onClassifyClick = onClassifyCurrentWifi,
+                    onOpenSavedNetworks = onOpenSavedWifiNetworks
                 )
             }
 

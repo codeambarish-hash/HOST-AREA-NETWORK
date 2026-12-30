@@ -65,6 +65,14 @@ class WifiSecurityStore(context: Context) {
                     "isUserClassified",
                     networkType != WifiNetworkType.UNKNOWN
                 )
+                val lastRiskLevel = runCatching {
+                    WifiRiskLevel.valueOf(obj.optString("lastRiskLevel", WifiRiskLevel.UNKNOWN.name))
+                }.getOrDefault(WifiRiskLevel.UNKNOWN)
+                val lastRiskScore = if (obj.has("lastRiskScore") && !obj.isNull("lastRiskScore")) {
+                    obj.optInt("lastRiskScore")
+                } else {
+                    null
+                }
                 result[key] = WifiNetworkBaseline(
                     networkKey = key,
                     displayName = obj.optString("displayName", "Wi-Fi Network"),
@@ -75,7 +83,9 @@ class WifiSecurityStore(context: Context) {
                     knownDnsServers = obj.optJSONArray("knownDnsServers").toStringSet(),
                     knownSecurityTypes = obj.optJSONArray("knownSecurityTypes").toStringSet(),
                     knownBssids = obj.optJSONArray("knownBssids").toStringSet(),
-                    lastSeenMillis = obj.optLong("lastSeenMillis", 0L)
+                    lastSeenMillis = obj.optLong("lastSeenMillis", 0L),
+                    lastRiskScore = lastRiskScore,
+                    lastRiskLevel = lastRiskLevel
                 )
             }
         }.onFailure {
@@ -97,7 +107,9 @@ class WifiSecurityStore(context: Context) {
         dnsServers: List<String>,
         securityType: String?,
         bssid: String?,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
+        riskScore: Int? = null,
+        riskLevel: WifiRiskLevel? = null
     ): WifiNetworkBaseline {
         val all = loadBaselines().toMutableMap()
         val existing = all[networkKey]
@@ -115,7 +127,9 @@ class WifiSecurityStore(context: Context) {
                 .takeLastSet(MAX_VALUES_PER_NETWORK),
             knownBssids = ((existing?.knownBssids ?: emptySet()) + listOfNotNull(bssid?.takeIf { it.isNotBlank() }))
                 .takeLastSet(MAX_VALUES_PER_NETWORK),
-            lastSeenMillis = nowMillis
+            lastSeenMillis = nowMillis,
+            lastRiskScore = riskScore ?: existing?.lastRiskScore,
+            lastRiskLevel = riskLevel ?: existing?.lastRiskLevel ?: WifiRiskLevel.UNKNOWN
         )
         all[networkKey] = updated
         saveBaselines(all)
@@ -167,10 +181,23 @@ class WifiSecurityStore(context: Context) {
                     put("knownSecurityTypes", JSONArray(item.knownSecurityTypes.toList()))
                     put("knownBssids", JSONArray(item.knownBssids.toList()))
                     put("lastSeenMillis", item.lastSeenMillis)
+                    if (item.lastRiskScore != null) {
+                        put("lastRiskScore", item.lastRiskScore)
+                    } else {
+                        put("lastRiskScore", JSONObject.NULL)
+                    }
+                    put("lastRiskLevel", item.lastRiskLevel.name)
                 }
             )
         }
         prefs.edit().putString(KEY_BASELINES_JSON, array.toString()).apply()
+    }
+
+    fun removeBaseline(networkKey: String) {
+        val all = loadBaselines().toMutableMap()
+        if (all.remove(networkKey) != null) {
+            saveBaselines(all)
+        }
     }
 
     fun loadHistory(): List<WifiSecurityEvent> {
